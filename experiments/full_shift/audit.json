@@ -1,0 +1,30 @@
+{
+  "compared_pilot_rows": 294,
+  "matching_pilot_rows": 294,
+  "max_pilot_count_difference": 0,
+  "raw_clean_full_cm": [
+    63599940,
+    692656,
+    582452,
+    2233816
+  ],
+  "historical_full_cm": [
+    63600374,
+    692222,
+    582694,
+    2233574
+  ],
+  "difference": [
+    -434,
+    434,
+    -242,
+    242
+  ],
+  "confusion_order": [
+    "tn",
+    "fp",
+    "fn",
+    "tp"
+  ],
+  "changed_only_in_excluded_border": 28
+}

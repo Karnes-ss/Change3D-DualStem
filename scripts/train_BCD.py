@@ -312,9 +312,9 @@ def trainValidate(args):
         if epoch == 0:
             continue
         
-        # Validation (using test set as validation)
+        # Select checkpoints on validation data; reserve test for final evaluation.
         torch.cuda.empty_cache()
-        loss_val, score_val = val(args, test_loader, model, epoch)
+        loss_val, score_val = val(args, val_loader, model, epoch)
         
         # Log validation results
         logger.write(

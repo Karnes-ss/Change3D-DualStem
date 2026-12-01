@@ -1,0 +1,20 @@
+{
+  "dataset": "D:\\CodexData\\Change3D\\LEVIR-CD-256",
+  "split": "val",
+  "checkpoint": "D:\\Change3D-CrossRes\\weights\\pilot_1000\\best_model.pth",
+  "backbone": "D:\\Change3D-CrossRes\\weights\\X3D_L.pyth",
+  "checkpoint_sha256": "c2ea06bd5fba6f30a53f14afe2f7d0ca3f80f08a2bd6f83ed6efa192d54f43e6",
+  "plan_sha256": "6fd76030e07601cb40d9248dc65defbf24b95b094d1a7a3b8f47ad13a6d83b32",
+  "seed": 20261121,
+  "crop_margin": 16,
+  "threshold": 0.5,
+  "shift_pixels": 4,
+  "device": "cpu",
+  "threads": 2,
+  "scenes": 64,
+  "tiles": 1024,
+  "prior_tiles": 147,
+  "direction_assignment": "four tiles per cardinal direction per original scene; retain pilot directions",
+  "torch_version": "2.2.0+cu118",
+  "repo": "D:\\Change3D-CrossRes"
+}

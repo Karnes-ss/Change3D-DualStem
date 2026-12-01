@@ -1,0 +1,132 @@
+{
+  "method": "Blind OpenCV phaseCorrelate on uint8 RGB to gray to float32; 256x256 Hann; rint; inverse integer translation; reflect101",
+  "min_response": 0.2,
+  "max_rounded_axis_shift": 8,
+  "device": "cuda",
+  "torch_version": "2.2.0+cu118",
+  "opencv_version": "4.11.0",
+  "weight_sha256": "0b1c86b4b7d919bce84d68a086447077b674b29b783917b8b5ff5b00faec86a1",
+  "baseline_csv_sha256": "70815a8241eb4c007085aa02a7c3e16c92a39c962fa8b79e482b23b18ace0213",
+  "geometry_sha256": "ec730319bba0d3b1f2e164bb6e43f55e5846794d5a8478a3708862780a3af31f",
+  "split": "val",
+  "scene_count": 64,
+  "center_margin": 16,
+  "threshold": 0.5,
+  "bootstrap": "paired original scenes; 10000 percentile bootstrap draws; seed 20261123",
+  "conditions": {
+    "0": {
+      "tiles": 1024,
+      "accepted": 328,
+      "rejected": 696,
+      "nonzero_correction": 321,
+      "correction_cancels_injected_translation": 703,
+      "baseline_counts": [
+        48970089,
+        214921,
+        440193,
+        1755021
+      ],
+      "corrected_counts": [
+        48967681,
+        217329,
+        443060,
+        1752154
+      ],
+      "metrics": {
+        "f1": {
+          "before": 84.27156149733648,
+          "after": 84.14316815845186,
+          "gain_pp": -0.1283933388846208,
+          "ci95_pp": [
+            -0.2275851778039989,
+            -0.050762558537333656
+          ]
+        },
+        "iou": {
+          "before": 72.8183690955071,
+          "after": 72.62685058877707,
+          "gain_pp": -0.19151850673002002,
+          "ci95_pp": [
+            -0.3378654858004683,
+            -0.07584262839367499
+          ]
+        },
+        "precision": {
+          "before": 89.08998335991618,
+          "after": 88.9651751246393,
+          "gain_pp": -0.12480823527687335,
+          "ci95_pp": [
+            -0.23293458524761199,
+            -0.03864720966406062
+          ]
+        },
+        "recall": {
+          "before": 79.94760419713067,
+          "after": 79.81700189594272,
+          "gain_pp": -0.1306023011879489,
+          "ci95_pp": [
+            -0.2418791556745205,
+            -0.03846853429118797
+          ]
+        }
+      }
+    },
+    "4": {
+      "tiles": 1024,
+      "accepted": 320,
+      "rejected": 704,
+      "nonzero_correction": 320,
+      "correction_cancels_injected_translation": 8,
+      "baseline_counts": [
+        48862684,
+        322326,
+        554754,
+        1640460
+      ],
+      "corrected_counts": [
+        48867431,
+        317579,
+        548853,
+        1646361
+      ],
+      "metrics": {
+        "f1": {
+          "before": 78.9062049062049,
+          "after": 79.16807119909481,
+          "gain_pp": 0.2618662928899056,
+          "ci95_pp": [
+            0.15002857967260788,
+            0.4192103299737372
+          ]
+        },
+        "iou": {
+          "before": 65.16122881860865,
+          "after": 65.51916532718772,
+          "gain_pp": 0.35793650857907267,
+          "ci95_pp": [
+            0.20632553977051096,
+            0.5681137268658809
+          ]
+        },
+        "precision": {
+          "before": 83.57813842161092,
+          "after": 83.82949580944428,
+          "gain_pp": 0.2513573878333659,
+          "ci95_pp": [
+            0.14020881185407036,
+            0.40601651833668306
+          ]
+        },
+        "recall": {
+          "before": 74.72893303340813,
+          "after": 74.9977450945557,
+          "gain_pp": 0.26881206114757106,
+          "ci95_pp": [
+            0.13774362040835902,
+            0.44600759570789206
+          ]
+        }
+      }
+    }
+  }
+}

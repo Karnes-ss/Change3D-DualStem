@@ -1,170 +1,57 @@
-<div align="center">
+# Change3D-CrossRes
 
-<h2>Change3D: Revisiting Change Detection and Captioning from A Video Modeling Perspective <be> (CVPR 2025 Highlight 🔥🔥🔥) </h2>
+计算机视觉课程期末项目：两期航拍图清晰度不同时，Change3D 的建筑变化检测会漏检多少，以及怎样减少漏检。
 
-**_A simple and efficient framework for change detection and captioning tasks._**
+本仓库基于 [Change3D](https://github.com/zhuduowang/Change3D)（CVPR 2025，commit `2f51dea`）。原仓库说明见 [README_Change3D.md](README_Change3D.md)。上游没有附带开源许可证，公开发布前请保留来源说明。
 
-[Duowang Zhu](https://scholar.google.com/citations?user=9qk9xhoAAAAJ&hl=en)<sup>1</sup>, [Xiaohu Huang](https://scholar.google.com/citations?user=sBjFwuQAAAAJ&hl=en)<sup>2</sup>, [Haiyan Huang](https://www.researchgate.net/profile/Haiyan-Huang-11)<sup>1</sup>, [Hao Zhou](https://scholar.google.com/citations?user=xZ-0R3cAAAAJ&hl=zh-CN)<sup>3</sup>, and [Zhenfeng Shao](http://www.lmars.whu.edu.cn/prof_web/shaozhenfeng/index.html)<sup>1*</sup>  
+## 研究问题
 
-<sup>1</sup> Wuhan University&nbsp;&nbsp; <sup>2</sup> The University of Hong Kong&nbsp;&nbsp; <sup>3</sup> Bytedance
+在 LEVIR-CD 上，把其中一期影像降为 2 倍或 4 倍低分辨率（缩小后再放大回原尺寸，建筑位置和标注不变）：
 
-<div align="center">
+- 只用清晰图训练的模型，新图低清时 F1 明显下降，4 倍时几乎失效；旧图低清的影响小得多。
+- 训练时混入低清图（mixed）能补回大部分。
+- 本项目要检验的改进（detail）：在 Change3D 前两层计算时序特征差异的位置，先在两期都能看清的尺度上比较，再用较清晰一侧的细节修正范围。推理时需要知道哪一期低清、低了几倍。
 
-[<img src="https://img.shields.io/badge/Paper-PDF-red" height="25">](https://openaccess.thecvf.com/content/CVPR2025/papers/Zhu_Change3D_Revisiting_Change_Detection_and_Captioning_from_A_Video_Modeling_CVPR_2025_paper.pdf)
-[<img src="https://img.shields.io/badge/arXiv-2503.18803-green" height="25">](https://arxiv.org/pdf/2503.18803)
-[<img src="https://img.shields.io/badge/Webpage-Demo-blue?logo=globe" height="25">](https://zhuduowang.github.io/Change3D)
+## 目录
 
-</div>
+| 路径 | 内容 |
+|---|---|
+| `model/` `data/` `scripts/` `utils/` `eval_func/` | Change3D 代码；`model/trainer.py`、`scripts/train_BCD.py` 有本地修改，`scripts/prepare_levir.py` 等为本地新增，见 [REPRODUCTION.md](REPRODUCTION.md) |
+| `experiments/quality_probe/` | **当前方向**：跨分辨率实验（`train_scale.py`、`evaluate_scale.py`、`score_scale.py`、`scale_report.py`） |
+| `experiments/long_run/` | 加长对照：original 与 mixed 从 X3D 预训练权重开始各训练 20,000 步（batch 2），每 2,500 步在验证集五种视图上评估（`train_long.py`、`launch.sh`） |
+| `experiments/full_shift/protocol.json` | 所有实验共用的路径配置（数据集、主干、起始权重、代码根目录） |
+| `experiments/` 其余文件夹 | 之前的方向：影像错位（`shift_probe`、`full_shift`）、感知帧一致性与输出一致性（`pf_validation`、`bc_trial`）、切块边缘（`seam_probe`）、配准（`registration_pilot`） |
+| `weights/` | X3D-L 主干和 1,000 步起始权重（不进 git） |
+| `outputs/` | 各阶段的 HTML 实验报告和论文中文精读（不进 git） |
+| `docs/course/` | 课程要求与报告模板（不进 git） |
 
-</div>
-<div align="center">
-<img src="assets/parameter_distribution_with_Change3D.png" alt="Visualization" style="width: 60%; max-width: 800px;">
-</div>
+实验脚本互相引用（`quality_probe` 依赖 `bc_trial`、`seam_probe`、`full_shift`），请保持 `experiments/` 下的相对位置。
 
-## ✨ Highlights
+## 外部依赖
 
-- **Unified Framework:** Supports multiple change detection and captioning tasks.
-- **Highly Efficient: Uses ~6–13% of the parameters and ~8–34% of the FLOPs** compared to SOTA.
-- **SOTA Performance:** Achieves SOTA performance **without complex structures**, offering an alternative to 2D models.
+- Python 环境：`C:\Users\Lenovo\Documents\Codex\2026-11-03\an\work\change3d-env\Scripts\python.exe`（Python 3.11.9，PyTorch 2.2.0+cu118）
+- 数据：`D:\CodexData\Change3D\LEVIR-CD-256`（256×256 图块：训练 7,120 / 验证 1,024 / 测试 2,048）
+- 换电脑时修改 `experiments/full_shift/protocol.json` 里的路径；起始权重会按其中的 SHA-256 校验。
 
-## 📰 News
+## 当前进度（2026-11-26）
 
-- **[2025.04.04]** Change3D has been awarded as **a Highlight paper**! 🔥🔥🔥
+跨分辨率第一轮（种子 20261125）：original / mixed / detail 三组各训练 1,000 步，全部 1,024 对验证图块已评估，汇总在 `experiments/quality_probe/scale_trial/summary_20261125.json`。
 
-- **[2025.03.25]** We have released all the training codes for Change3D!
+- mixed 相对 original：四种单侧低清条件平均 F1 +14.58（场景 bootstrap 95% 区间 [10.57, 17.85]），但两张清晰时 F1 −4.84，主要是召回率下降。
+- detail 相对 mixed：四种单侧低清条件平均 F1 −1.01（[−1.31, −0.72]），五种条件全部略低。
 
-- **[2025.02.27]** **Change3D has been accepted by CVPR 2025!** 🎉🎉🎉
+detail 模块暂停。第二个种子不再跑。2,048 对测试图保留给定稿方案。
 
-## 📄 Abstract
+加长对照（2026-11-27 04:08 两组都已完成）。第 20,000 步验证集 F1（original → mixed）：clean 90.07 → 89.68，old_2x 87.97 → 89.49，new_2x 84.83 → 89.20，old_4x 73.15 → 88.68，new_4x 5.28 → 86.77。训练充分后，混入低清图在清晰图上的代价只剩 −0.39；单种子，测试集未用。
 
-We present **Change3D**, a unified video-based framework for change detection and captioning. Unlike traditional methods that use separate image encoders and multiple change extractors, Change3D treats bi-temporal images as a short video with learnable perception frames. A video encoder enables direct interaction and difference detection, simplifying the architecture. Our approach supports various tasks, including binary change detection (BCD), semantic change detection (SCD), building damage assessment (BDA), and change captioning (CC). Evaluated on eight benchmarks, Change3D outperforms SOTA methods while using only **~6%–13%** of the parameters and **~8%–34%** of the FLOPs.
+泛化测试（`experiments/long_run/generalize.py`，结果在 `generalization.json`）：只退化一期、训练时没见过的退化下，新图 3x / bicubic 4x / 高斯模糊时 mixed 仍有 86–88；新图 8x 只有 44.07（original 1.97）；JPEG q20 与噪声 σ20 时 mixed 不比 original 好（−0.3 到 −1.8），新图加噪声时两组都只有约 76–78。
 
-## 🎮 Framework
-![Framework](assets/framework.png)
+运行方式：`bash experiments/long_run/launch.sh` 依次训练 original、mixed，中断后自动从 `latest.pth` 续训。学习曲线写在 `experiments/long_run/runs/<arm>/history.jsonl`。
 
-Figure 1. Overall architectures of Change3D for Binary Change Detection, Semantic Change Detection, Building Damage Assessment, and Change Captioning.
+重新汇总第一轮：
 
-## 📝 Performance
-We conduct extensive experiments on eight public datasets: LEVIR-CD, WHU-CD, CLCD, HRSCD, SECOND, xBD, LEVIR-CC, and DUBAI-CC.
-
-![result_of_BCD](assets/result_of_BCD.png)
-
-![result_of_SCD](assets/result_of_SCD.png)
-
-![result_of_BDA](assets/result_of_BDA.png)
-
-![result_of_CC](assets/result_of_CC.png)
-
-## 🎯 How to Use
-
-### Installation
-
-```
-conda create -n Change3D python=3.11.0
-conda activate Change3D
-pip install torch==2.2.0 torchvision==0.17.0 torchaudio==2.2.0 --index-url https://download.pytorch.org/whl/cu118
-pip install -r requirements.txt
+```bash
+python experiments/quality_probe/score_scale.py --seeds 20261125
 ```
 
-### Pretrained Weight
-
-Download the [X3D-L](https://dl.fbaipublicfiles.com/pytorchvideo/model_zoo/kinetics/X3D_L.pyth) weight and put it into the root directory.
-
-### Data Preparation
-
-- For BCD: 
-Download [LEVIR-CD](https://chenhao.in/LEVIR/), [WHU-CD](http://gpcv.whu.edu.cn/data/building_dataset.html) and [CLCD](https://github.com/liumency/CropLand-CD) datasets. Prepare the dataset into the following structure and crop each image into 256x256 patches.
-```
-    ├─Train
-        ├─t1          jpg/png (input image of T1)
-        ├─t2          jpg/png (input image of T2)
-        └─label       jpg/png (binary change mask)
-    ├─Val
-        ├─t1 
-        ├─t2
-        └─label
-    ├─Test
-        ├─t1
-        ├─t2
-        └─label
-```
-
-- For SCD:
-Download [HRSCD](https://rcdaudt.github.io/hrscd/) and [SECOND](https://captain-whu.github.io/SCD/) datasets. Prepare the dataset into the following structure and crop each image into 256x256 patches.
-```
-    ├─Train
-        ├─t1          jpg/png  (input image of T1)
-        ├─t2          jpg/png  (input image of T2)
-        ├─label1      jpg/png  (semantic mask of T1)
-        ├─label2      jpg/png  (semantic mask of T2)
-        └─change      jpg/png  (binary change mask)
-    ...
-
-    ├─Test
-        ├─t1
-        ├─t2
-        ├─label1
-        ├─label2
-        └─change
-```
-
-- For BDA:
-Download [xBD](https://xview2.org/dataset) dataset. Prepare the dataset into the following structure and crop each image into 256x256 patches.
-```
-    ├─Train
-        ├─t1          jpg/png  (input image of T1)
-        ├─t2          jpg/png  (input image of T2)
-        ├─label1      jpg/png  (damage localization mask)
-        └─label2      jpg/png  (damage level mask)
-    ...
-
-    ├─Test
-        ├─t1
-        ├─t2
-        ├─label1
-        └─label2
-```
-
-- For CC:
-Download [LEVIR-CC](https://github.com/Chen-Yang-Liu/RSICC) and [DUBAI-CC](https://disi.unitn.it/~melgani/datasets.html) datasets. Then follow the practice introduced in [RSICCformer](https://github.com/Chen-Yang-Liu/RSICC/blob/main/create_input_files.py).
-
-## 🎮 Train & Evalaute the Models
-
-Training binary change detection with LEVIR-CD dataset as an example:
-
-```
-python ./scripts/train_BCD.py --dataset LEVIR-CD
-                              --file_root path/to/LEVIR-CD
-                              --pretrained path/to/X3D_L.pyth
-                              --save_dir ./exp
-                              --gpu_id 0
-```
-
-**Note:** The above train script completes the evaluation automatically.
-
-## ❤️ Acknowledgements
-
-This repository is mainly built upon [pytorchvideo](https://github.com/facebookresearch/pytorchvideo) and [RSICCformer](https://github.com/Chen-Yang-Liu/RSICC). Thanks for those well-organized codebases.
-
-## 📧 Contact
-
-If you have any issues while using the project, please feel free to contact me: [zhuduowang@whu.edu.cn](zhuduowang@whu.edu.cn).
-
-## 📜 License
-
-Change3D is released under the [`CC BY-NC-SA 4.0 license`](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-
-## 📚 Citation
-
-If you find our work useful, please consider citing our paper:
-
-```
-@InProceedings{Zhu_2025_CVPR,
-    author    = {Zhu, Duowang and Huang, Xiaohu and Huang, Haiyan and Zhou, Hao and Shao, Zhenfeng},
-    title     = {Change3D: Revisiting Change Detection and Captioning from A Video Modeling Perspective},
-    booktitle = {Proceedings of the Computer Vision and Pattern Recognition Conference (CVPR)},
-    month     = {June},
-    year      = {2025},
-    pages     = {24011-24022}
-}
-```
+注意：起始权重只训练了 1,000 步（batch 2），论文为 80,000 步（batch 16），本地基线 F1 约 78–84%，论文为 91.82%。正式结论前需要至少一个充分训练的基线。

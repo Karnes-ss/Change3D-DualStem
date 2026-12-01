@@ -45,7 +45,7 @@ class Encoder(nn.Module):
             msg = self.x3d.load_state_dict(state_dict, strict=True)
             print(f'Load pretrained weight: {args.pretrained}, {msg}.')
         except Exception as e:
-            print(f"Failed to load pretrained weights: {e}")
+            raise RuntimeError(f"Failed to load pretrained weights: {args.pretrained}") from e
 
         # Learnable perception frames for change extrcation
         self.perception_frames = nn.Parameter(
