@@ -17,8 +17,8 @@
 | 路径 | 内容 |
 |---|---|
 | `model/` `data/` `scripts/` `utils/` `eval_func/` | Change3D 代码；`model/trainer.py`、`scripts/train_BCD.py` 有本地修改，`scripts/prepare_levir.py` 等为本地新增，见 [REPRODUCTION.md](REPRODUCTION.md) |
-| `experiments/quality_probe/` | **当前方向**：跨分辨率实验（`train_scale.py`、`evaluate_scale.py`、`score_scale.py`、`scale_report.py`） |
-| `experiments/long_run/` | 加长对照：original 与 mixed 从 X3D 预训练权重开始各训练 20,000 步（batch 2），每 2,500 步在验证集五种视图上评估（`train_long.py`、`launch.sh`） |
+| `experiments/long_run/` | **当前方向**：original / mixed / diverse 从 X3D 预训练权重开始各训练 20,000 步（batch 2），每 2,500 步在验证集五种视图上评估（`train_long.py`、`launch.sh`）；退化函数在 `degradations.py`；泛化测试 `generalize.py` |
+| `experiments/quality_probe/` | 跨分辨率短训实验（1,000 步续训，含已放弃的 detail 模块） |
 | `experiments/full_shift/protocol.json` | 所有实验共用的路径配置（数据集、主干、起始权重、代码根目录） |
 | `experiments/` 其余文件夹 | 之前的方向：影像错位（`shift_probe`、`full_shift`）、感知帧一致性与输出一致性（`pf_validation`、`bc_trial`）、切块边缘（`seam_probe`）、配准（`registration_pilot`） |
 | `weights/` | X3D-L 主干和 1,000 步起始权重（不进 git） |
@@ -33,7 +33,7 @@
 - 数据：`D:\CodexData\Change3D\LEVIR-CD-256`（256×256 图块：训练 7,120 / 验证 1,024 / 测试 2,048）
 - 换电脑时修改 `experiments/full_shift/protocol.json` 里的路径；起始权重会按其中的 SHA-256 校验。
 
-## 当前进度（2026-11-26）
+## 当前进度（2026-12-01）
 
 跨分辨率第一轮（种子 20261125）：original / mixed / detail 三组各训练 1,000 步，全部 1,024 对验证图块已评估，汇总在 `experiments/quality_probe/scale_trial/summary_20261125.json`。
 
@@ -46,7 +46,16 @@ detail 模块暂停。第二个种子不再跑。2,048 对测试图保留给定�
 
 泛化测试（`experiments/long_run/generalize.py`，结果在 `generalization.json`）：只退化一期、训练时没见过的退化下，新图 3x / bicubic 4x / 高斯模糊时 mixed 仍有 86–88；新图 8x 只有 44.07（original 1.97）；JPEG q20 与噪声 σ20 时 mixed 不比 original 好（−0.3 到 −1.8），新图加噪声时两组都只有约 76–78。
 
-运行方式：`bash experiments/long_run/launch.sh` 依次训练 original、mixed，中断后自动从 `latest.pth` 续训。学习曲线写在 `experiments/long_run/runs/<arm>/history.jsonl`。
+下一组 diverse（待训练）：与 mixed 使用同一批“干净/退化”图对和同一期，但退化的那一期改为随机退化链：模糊 σ 0.5–2（概率 0.4）→ 缩小 1.5–6 倍，核随机为 area/bilinear/bicubic（0.8）→ 噪声 σ 1–15（0.4）→ JPEG 质量 30–95（0.4），至少做一步（`degradations.CHAIN`）。8 倍、噪声 σ20、JPEG q20 都在训练范围之外，用来检验能否泛化到没见过的强度。
+
+运行方式（Git Bash，仓库根目录）：
+
+```bash
+bash experiments/long_run/launch.sh diverse
+python experiments/long_run/generalize.py
+```
+
+第一条训练 diverse（不带参数时训练 original、mixed；已完成的组会跳过），中断后自动从 `latest.pth` 续训，学习曲线写在 `experiments/long_run/runs/<arm>/history.jsonl`。第二条在验证集上比较所有已训练完的组，结果写入 `experiments/long_run/generalization.json`。
 
 重新汇总第一轮：
 

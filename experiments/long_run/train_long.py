@@ -1,8 +1,11 @@
-"""Longer matched Change3D training with and without one-sided low-resolution inputs.
+"""Longer matched Change3D training with and without one-sided degraded inputs.
 
-Both arms share the initialisation, tile order and upstream augmentations (python `random`); the
-degradation plan comes from a separate numpy generator, so only the mixed arm's inputs differ:
-half of its training pairs have one date replaced by a 2x or 4x low-resolution version.
+All arms share the initialisation, tile order and upstream augmentations (python `random`); the
+degradation plan comes from a separate numpy generator, so only the inputs differ:
+- original: clean pairs only;
+- mixed: half of the pairs have one date replaced by a 2x or 4x low-resolution version;
+- diverse: the same pairs and dates as mixed, but degraded by a random blur/resize/noise/JPEG
+  chain (degradations.CHAIN) drawn from a third generator.
 Validation runs at fixed steps on clean and one-sided low-resolution views; test data is never read.
 """
 import argparse
@@ -16,25 +19,25 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 import torch
-import torch.nn.functional as F
 from data.transforms import BCDTransforms
+from degradations import CHAIN, lower_resolution, random_chain
 from model.trainer import Trainer
 from model.utils import BCEDiceLoss
 from reproduce_bcd import batch, metrics, sorted_dataset, write_json
 
 
-ARMS = ("original", "mixed")
+ARMS = ("original", "mixed", "diverse")
 # view: (low-resolution input slot, factor); slot 1 is the earlier date, 2 the later one, 0 none
 VIEWS = {"clean": (0, 1), "old_2x": (1, 2), "new_2x": (2, 2), "old_4x": (1, 4), "new_4x": (2, 4)}
 CONDITIONS = ((1, 2), (2, 2), (1, 4), (2, 4))
-
-
-def lower_resolution(x, factor):
-    # Same degradation as experiments/quality_probe/screen.py: area downsampling, bilinear upsampling.
-    coarse = F.avg_pool2d(x, kernel_size=factor, stride=factor)
-    return F.interpolate(coarse, size=x.shape[-2:], mode="bilinear", align_corners=False)
+TRAINING_DEGRADATION = {
+    "original": "none",
+    "mixed": "per pair, clean with p=0.5, else one of old/new x 2x/4x area downsampling uniformly",
+    "diverse": f"same clean/degraded pairs and dates as mixed; degraded date gets a random chain {CHAIN}",
+}
 
 
 def draw_plan(rng, size):
@@ -42,13 +45,19 @@ def draw_plan(rng, size):
     return [(0, 1) if rng.random() < .5 else CONDITIONS[int(rng.integers(len(CONDITIONS)))] for _ in range(size)]
 
 
-def degrade(pre, post, plan):
+def degrade(pre, post, plan, chain_rng=None):
+    """Lower one date per planned pair; with chain_rng, use a random chain instead of the planned ratio."""
+    chains = []
     for i, (slot, ratio) in enumerate(plan):
-        if slot == 1:
-            pre[i:i + 1] = lower_resolution(pre[i:i + 1], ratio)
-        elif slot == 2:
-            post[i:i + 1] = lower_resolution(post[i:i + 1], ratio)
-    return pre, post
+        if slot == 0:
+            continue
+        side = pre if slot == 1 else post
+        if chain_rng is None:
+            side[i:i + 1] = lower_resolution(side[i:i + 1], ratio)
+        else:
+            side[i:i + 1], params = random_chain(side[i:i + 1], chain_rng)
+            chains.append(params)
+    return pre, post, chains
 
 
 @torch.no_grad()
@@ -118,14 +127,15 @@ def main():
     config.update(torch_version=torch.__version__, gpu=torch.cuda.get_device_name(),
                   train_pairs=len(train_data), val_pairs=len(val_data), views=VIEWS,
                   upstream_commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-                  training_degradation="mixed: per pair, clean with p=0.5, else one of old/new x 2x/4x uniformly; "
-                                       "applied after upstream transforms (which may exchange the dates)")
+                  training_degradation=TRAINING_DEGRADATION[args.arm] +
+                  "; applied after upstream transforms (which may exchange the dates)")
     if not args.resume:
         write_json(args.output / "config.json", config)
     model = Trainer(args).to(args.device).float()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
     generator = torch.Generator().manual_seed(args.seed)
     degradation = np.random.default_rng(args.seed + 7)
+    chain_rng = np.random.default_rng(args.seed + 11)
     order, cursor, start_step = [], 0, 0
     if args.resume:
         ckpt = torch.load(latest, map_location="cpu")
@@ -138,6 +148,8 @@ def main():
         start_step, order, cursor = ckpt["step"], ckpt["order"], ckpt["cursor"]
         generator.set_state(ckpt["generator"])
         degradation.bit_generator.state = ckpt["degradation_rng"]
+        if "chain_rng" in ckpt:
+            chain_rng.bit_generator.state = ckpt["chain_rng"]
         random.setstate(ckpt["python_rng"])
         np.random.set_state(ckpt["numpy_rng"])
         torch.set_rng_state(ckpt["torch_rng"])
@@ -147,6 +159,7 @@ def main():
     torch.cuda.reset_peak_memory_stats()
     wall = time.perf_counter()
     losses, seen = [], {f"{s}_{r}": 0 for s, r in ((0, 1),) + CONDITIONS}
+    chain_steps = {"blur": 0, "resize": 0, "noise": 0, "jpeg": 0}
     for step in range(start_step + 1, args.steps + 1):
         model.train()
         if cursor >= len(order):
@@ -155,12 +168,16 @@ def main():
         ids = order[cursor:cursor + args.batch_size]
         cursor += len(ids)
         pre, post, target = batch(train_data, ids, args.device)
-        # Drawn in both arms so the generator stays aligned; only the mixed arm applies it.
+        # Drawn in every arm so the generator stays aligned; original ignores it, diverse keeps
+        # the planned pairs and dates but replaces the 2x/4x ratio with a random chain.
         plan = draw_plan(degradation, len(ids))
-        if args.arm == "mixed":
-            pre, post = degrade(pre, post, plan)
+        if args.arm != "original":
+            pre, post, chains = degrade(pre, post, plan, chain_rng if args.arm == "diverse" else None)
             for slot, ratio in plan:
                 seen[f"{slot}_{ratio}"] += 1
+            for params in chains:
+                for name in chain_steps:
+                    chain_steps[name] += name in params
         lr = args.lr * (1 - (step - 1) / args.steps) ** .9
         if step <= 200:
             lr = args.lr * (.1 + .9 * step / 200)
@@ -177,7 +194,7 @@ def main():
             record = dict(step=step, train_loss=float(np.mean(losses)), lr=lr,
                           elapsed_seconds=time.perf_counter() - wall,
                           peak_allocated_MiB=torch.cuda.max_memory_allocated() / 2**20,
-                          degraded_this_session=dict(seen))
+                          degraded_this_session=dict(seen), chain_steps_this_session=dict(chain_steps))
             print(json.dumps(record), flush=True)
             with history.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record) + "\n")
@@ -190,6 +207,7 @@ def main():
         if step % args.save_every == 0 or step % args.eval_every == 0 or step == args.steps:
             state = dict(model=model.state_dict(), optimizer=optimizer.state_dict(), step=step, order=order,
                          cursor=cursor, generator=generator.get_state(), degradation_rng=degradation.bit_generator.state,
+                         chain_rng=chain_rng.bit_generator.state,
                          python_rng=random.getstate(), numpy_rng=np.random.get_state(),
                          torch_rng=torch.get_rng_state(), cuda_rng=torch.cuda.get_rng_state_all())
             torch.save(state, args.output / "latest.tmp")

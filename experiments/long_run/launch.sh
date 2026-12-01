@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Train the original and mixed arms one after the other, resuming after a crash or a busy GPU.
-# Usage (from the repository root, Git Bash): bash experiments/long_run/launch.sh [python.exe]
+# Train the given arms one after the other, resuming after a crash or a busy GPU.
+# Usage (from the repository root, Git Bash): bash experiments/long_run/launch.sh [arm ...]
+# Arms default to "original mixed"; finished arms (result.json present) are skipped.
+# Set PY to use another interpreter.
 cd "$(dirname "$0")/../.."
-PY=${1:-/c/Users/Lenovo/Documents/Codex/2026-11-03/an/work/change3d-env/Scripts/python.exe}
+PY=${PY:-/c/Users/Lenovo/Documents/Codex/2026-11-03/an/work/change3d-env/Scripts/python.exe}
 RUNS=experiments/long_run/runs
 LOG=$RUNS/launch.log
 mkdir -p "$RUNS"
-for arm in original mixed; do
+for arm in ${@:-original mixed}; do
   out=$RUNS/$arm
   for attempt in $(seq 1 30); do
     [ -f "$out/result.json" ] && break
