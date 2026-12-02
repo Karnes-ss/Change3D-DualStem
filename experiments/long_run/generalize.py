@@ -1,4 +1,4 @@
-"""Test the final models of each arm on one-sided degradations outside their training data.
+"""Evaluate run directories on the same validation tiles and compare paired training seeds.
 
 mixed only saw area-downsampled 2x/4x inputs; diverse saw a random blur/resize/noise/JPEG chain
 (degradations.CHAIN: blur sigma <= 2, resize 1.5-6x, noise sigma <= 15, JPEG quality >= 30) and
@@ -7,9 +7,10 @@ JPEG compression or additive noise. The clean and new_4x views repeat the traini
 as a check. Validation split only.
 """
 import argparse
-from itertools import combinations
+import json
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +74,104 @@ def f1(cm):
     return 100 * 2 * tp / np.maximum(2 * tp + fp + fn, 1)
 
 
+def load_run_counts(run, config, args, cfg, data, names, scenes):
+    checkpoint = run / f"step_{args.step:05d}.pth"
+    cache = run / f"generalization_counts_step{args.step:05d}.npz"
+    stamp = checkpoint.stat()
+    identity = dict(tiles=names, scenes=scenes, views=np.array(VIEWS), arm=config["arm"], seed=config["seed"],
+                    data_root=str(args.file_root.resolve()), checkpoint_bytes=stamp.st_size,
+                    checkpoint_mtime_ns=stamp.st_mtime_ns)
+    expected_shape = (len(data), len(VIEWS), 4)
+    if not args.limit and cache.is_file():
+        with np.load(cache, allow_pickle=False) as saved:
+            if all(k in saved and np.array_equal(saved[k], v) for k, v in identity.items()):
+                counts = saved["counts"]
+                if counts.shape == expected_shape:
+                    print(f"Using cached counts for {run.name}", flush=True)
+                    return counts
+
+    counts = None
+    legacy = run.parent / "generalization_counts.npz"
+    if (not args.limit and args.step == 20000 and legacy.is_file()
+            and run.name in ("original", "mixed", "diverse") and config["arm"] == run.name
+            and config["seed"] == 20261126 and Path(config["file_root"]).resolve() == args.file_root.resolve()
+            and stamp.st_mtime_ns <= legacy.stat().st_mtime_ns):
+        with np.load(legacy, allow_pickle=False) as saved:
+            if (run.name in saved and np.array_equal(saved["views"], VIEWS)
+                    and np.array_equal(saved["scenes"], scenes) and saved[run.name].shape == expected_shape):
+                counts = saved[run.name]
+                print(f"Importing saved validation counts for {run.name}", flush=True)
+    if counts is None:
+        device = "cuda:0"
+        model = Trainer(cfg).to(device).float()
+        model.load_state_dict(torch.load(checkpoint, map_location=device))
+        print(f"Evaluating {run.name}", flush=True)
+        counts = tile_counts(model.eval(), data, args.eval_batch_size, device)
+        del model
+        torch.cuda.empty_cache()
+    if not args.limit:
+        with NamedTemporaryFile(dir=run, suffix=".npz", delete=False) as temp:
+            temp_path = Path(temp.name)
+        try:
+            np.savez_compressed(temp_path, counts=counts, **identity)
+            temp_path.replace(cache)
+        finally:
+            temp_path.unlink(missing_ok=True)
+    return counts
+
+
+def summarize(counts, configs, scenes, step):
+    ids = np.unique(scenes)
+    # The same draw of scenes is used for every run, every seed and every view.
+    weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
+    summary = dict(split="val", step=step, tiles=len(scenes), scenes=len(ids), views=VIEWS,
+                   units={"run_metrics": "fraction", "arm_f1": "percent", "contrasts": "percentage points"},
+                   bootstrap={"unit": "scene", "draws": 10000, "seed": 1701,
+                              "interval": "paired across runs; observed training seeds held fixed"},
+                   runs={}, arms={}, contrasts={})
+    by_arm = {}
+    point, boot = {}, {}
+    for name, c in counts.items():
+        arm, seed = configs[name]["arm"], configs[name]["seed"]
+        seed_runs = by_arm.setdefault(arm, {})
+        if seed in seed_runs:
+            raise ValueError(f"Duplicate run for {arm}, seed {seed}: {seed_runs[seed]} and {name}")
+        seed_runs[seed] = name
+        total = c.sum(axis=0)
+        summary["runs"][name] = dict(arm=arm, seed=seed, views={
+            view: metrics(total[v].reshape(2, 2)) for v, view in enumerate(VIEWS)})
+        point[name] = f1(total)
+        per_scene = np.stack([c[scenes == scene].sum(axis=0) for scene in ids])
+        boot[name] = f1(np.einsum("bs,svk->bvk", weights, per_scene))
+
+    for arm, seed_runs in by_arm.items():
+        values = {}
+        for v, view in enumerate(VIEWS):
+            per_seed = {seed: float(point[name][v]) for seed, name in sorted(seed_runs.items())}
+            scores = list(per_seed.values())
+            values[view] = dict(by_seed=per_seed, mean=float(np.mean(scores)), min=min(scores), max=max(scores))
+        summary["arms"][arm] = values
+
+    for left, right in (("diverse", "mixed"), ("wide", "mixed"), ("wide", "diverse")):
+        seeds = sorted(set(by_arm.get(left, {})) & set(by_arm.get(right, {})))
+        if left == "wide":
+            seeds = [s for s in seeds if s == 20261126]
+        if not seeds:
+            continue
+        pairs = [(by_arm[left][s], by_arm[right][s]) for s in seeds]
+        deltas = np.stack([point[a] - point[b] for a, b in pairs])
+        boot_mean = np.mean([boot[a] - boot[b] for a, b in pairs], axis=0)
+        limits = np.percentile(boot_mean, [2.5, 97.5], axis=0)
+        values = {}
+        for v, view in enumerate(VIEWS):
+            diffs = deltas[:, v]
+            values[view] = dict(by_seed=dict(zip(seeds, diffs.tolist())), mean=float(diffs.mean()),
+                                scene_ci95=limits[:, v].tolist(),
+                                same_direction=bool(np.all(diffs > 0) or np.all(diffs < 0)) if len(seeds) > 1 else None)
+        summary["contrasts"][f"{left}_minus_{right}"] = values
+    return summary
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--file-root", type=Path, default=Path("D:/CodexData/Change3D/LEVIR-CD-256"))
@@ -80,55 +179,41 @@ def main():
     p.add_argument("--step", type=int, default=20000)
     p.add_argument("--eval-batch-size", type=int, default=8)
     p.add_argument("--limit", type=int, default=0, help="fixed random subset of validation tiles (smoke tests)")
-    p.add_argument("--arms", nargs="+", choices=ARMS, default=None,
-                   help="default: every arm with a checkpoint at --step")
-    p.add_argument("--out", default="generalization", help="name of the summary (.json) and counts (.npz)")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--runs", nargs="+", help="names of checkpoint directories under runs/ (default: all at --step)")
+    group.add_argument("--arms", nargs="+", choices=ARMS, help="select the original unsuffixed run directories")
+    p.add_argument("--out", default="generalization_seeds", help="summary file stem under experiments/long_run/")
     args = p.parse_args()
-    device = "cuda:0"
+    if Path(args.out).name != args.out or args.out.lower() == "generalization" or not args.out:
+        p.error("--out must be a new summary name; generalization.json is reserved")
+    if args.limit < 0 or args.step <= 0 or args.eval_batch_size <= 0:
+        p.error("--step and --eval-batch-size must be positive; --limit must be nonnegative")
+    runs = HERE / "runs"
+    checkpoint = f"step_{args.step:05d}.pth"
+    requested = args.runs or args.arms or sorted(p.parent.name for p in runs.glob("*/" + checkpoint))
+    if not requested or len(requested) != len(set(requested)):
+        p.error("select at least one run and only select each run once")
+    configs = {}
+    for name in requested:
+        run = runs / name
+        if name != Path(name).name or run.resolve().parent != runs.resolve() or not (run / checkpoint).is_file():
+            p.error(f"invalid run or missing {checkpoint}: {name}")
+        config = json.loads((run / "config.json").read_text(encoding="utf-8"))
+        if config["arm"] not in ARMS or not isinstance(config["seed"], int):
+            p.error(f"invalid arm/seed in {name}/config.json")
+        configs[name] = config
     cfg = SimpleNamespace(dataset="LEVIR-CD", num_perception_frame=1, num_class=1, in_height=256, in_width=256,
                           pretrained=args.pretrained)
     _, val_transform = BCDTransforms.get_transform_pipelines(cfg)
     data = sorted_dataset(args.file_root, "val", val_transform, args.limit)
-    scenes = np.array([int(name.split("_")[1]) for name in data.file_list])
-    runs = HERE / "runs"
-    checkpoint = lambda arm: runs / arm / f"step_{args.step:05d}.pth"
-    arms = args.arms or [arm for arm in ARMS if checkpoint(arm).is_file()]
-    counts = {}
-    for arm in arms:
-        model = Trainer(cfg).to(device).float()
-        model.load_state_dict(torch.load(checkpoint(arm), map_location=device))
-        print(f"Evaluating {arm}", flush=True)
-        counts[arm] = tile_counts(model.eval(), data, args.eval_batch_size, device)
-        del model
-        torch.cuda.empty_cache()
-    np.savez_compressed(runs / f"{args.out}_counts.npz", scenes=scenes, views=np.array(VIEWS), **counts)
-
-    # Paired scene bootstrap: resample the 64 validation scenes, same draw for every arm
-    ids = np.unique(scenes)
-    per_scene = {arm: np.stack([c[scenes == s].sum(axis=0) for s in ids]) for arm, c in counts.items()}
-    weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
-    summary = dict(split="val", step=args.step, tiles=len(data), scenes=len(ids), views=VIEWS,
-                   degradations={k: "one date only; see generalize.py" for k in DEGRADATIONS}, arms={}, contrasts={})
-    for arm, c in counts.items():
-        total = c.sum(axis=0)
-        summary["arms"][arm] = {view: metrics(total[v].reshape(2, 2)) for v, view in enumerate(VIEWS)}
-    boot = {arm: f1(np.einsum("bs,svk->bvk", weights, per_scene[arm])) for arm in arms}
-    point = {arm: f1(counts[arm].sum(axis=0)) for arm in arms}
-    pairs = [(b, a) for a, b in combinations(arms, 2)]  # later arm minus earlier arm, in ARMS order
-    for b, a in pairs:
-        summary["contrasts"][f"{b}_minus_{a}"] = {
-            view: dict(F1=float(point[b][v] - point[a][v]),
-                       scene_ci95=np.percentile(boot[b][:, v] - boot[a][:, v], [2.5, 97.5]).tolist())
-            for v, view in enumerate(VIEWS)}
-    write_json(HERE / f"{args.out}.json", summary)
-    print(f"{'view':18s}" + "".join(f"{arm:>10s}" for arm in arms)
-          + "".join(f"  {b}-{a} [95% CI]" for b, a in pairs))
-    for v, view in enumerate(VIEWS):
-        cells = []
-        for b, a in pairs:
-            d = summary["contrasts"][f"{b}_minus_{a}"][view]
-            cells.append(f"  {d['F1']:+7.2f} [{d['scene_ci95'][0]:+.2f}, {d['scene_ci95'][1]:+.2f}]")
-        print(f"{view:18s}" + "".join(f"{point[arm][v]:10.2f}" for arm in arms) + "".join(cells))
+    names = np.array(data.file_list)
+    scenes = np.array([int(name.split("_")[1]) for name in names])
+    counts = {name: load_run_counts(runs / name, config, args, cfg, data, names, scenes)
+              for name, config in configs.items()}
+    summary = summarize(counts, configs, scenes, args.step)
+    out = HERE / f"{args.out}.json"
+    write_json(out, summary)
+    print(f"Saved {len(counts)} runs, {len(data)} validation tiles to {out}", flush=True)
 
 
 if __name__ == "__main__":

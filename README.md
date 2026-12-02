@@ -10,7 +10,7 @@
 
 - 只用清晰图训练的模型，新图低清时 F1 明显下降，4 倍时几乎失效；旧图低清的影响小得多。
 - 训练时混入低清图（mixed）能补回大部分。
-- 本项目要检验的改进（detail）：在 Change3D 前两层计算时序特征差异的位置，先在两期都能看清的尺度上比较，再用较清晰一侧的细节修正范围。推理时需要知道哪一期低清、低了几倍。
+- 本项目的方法是 diverse。训练时随机选取部分图对，对其中随机一期施加一组随机退化（degradation chain），推理时无需知道哪一期退化。detail 模块在 1,000 步短训中表现低于 mixed，已放弃，代码保留在 `experiments/quality_probe/`。
 
 ## 目录
 
@@ -95,14 +95,22 @@ diverse 训练设置：与 mixed 使用同一批“干净/退化”图对和同�
 3. **mixed 表现较好的三类模糊。** 没观察到明确的性能下降。六个单侧条件中只有新图缩小 3 倍略降，新图高斯模糊则有小幅提升。逐项差值为面积缩小 3 倍：旧图 +0.23（区间包含 0），新图 -0.22（区间包含 0）；双三次缩小 4 倍：旧图 +0.24（区间包含 0），新图 +0.13（区间包含 0）；高斯模糊 σ2：旧图 +0.31（区间包含 0），新图 +0.53（区间全在 0 以上）。负值表示实测有回落，区间跨 0 时，现有验证场景不足以确定回落方向。
 4. **新旧图谁更怕退化。** 对同一模型、同一退化，旧图退化的 F1 减去新图退化的 F1；正值表示退化落在新图上损失更大。diverse 的六组条件中有 6 组为正：面积缩小 3 倍 +1.74，面积缩小 8 倍 +7.40，双三次缩小 4 倍 +2.50，高斯模糊 σ2 +1.65，JPEG 质量 20 +3.92，高斯噪声 σ20 +1.59。最终学习曲线上，2 倍和 4 倍也可直接比较：2 倍 +0.54，4 倍 +2.11。在 8 倍缩小、加噪声两种情况下，mixed 的新旧差距分别为 37.50 和 9.02 个百分点，diverse 将差距缩至 7.40 和 1.59。以上为观测差值，表内的区间用于 diverse 与 mixed 的比较。
 
+### 缩放范围消融（ablation）与多种子计划
+
+wide 沿用 mixed 的图对和退化日期。每个选中的图对都只做一次面积缩放（area resize），缩小倍数在 1.5–6 之间均匀抽取。diverse 的缩放范围相同，同时允许不同缩放方式、模糊、噪声和 JPEG 压缩，缩放步骤的抽取概率设为 0.8。比较两组可检验仅扩大缩放范围能解释多少改善。
+
+wide 使用种子 20261126。mixed 和 diverse 各补 20261127、20261128 两个种子，连同已有结果，共三对相同种子的对照。各训练 20,000 步，在相同的验证图上按种子配对比较，测试集保留给定稿。
+
 运行方式（Git Bash，仓库根目录）：
 
 ```bash
-bash experiments/long_run/launch.sh diverse
-python experiments/long_run/generalize.py
+bash experiments/long_run/launch.sh wide
+SEED=20261127 bash experiments/long_run/launch.sh mixed diverse
+SEED=20261128 bash experiments/long_run/launch.sh mixed diverse
+python experiments/long_run/generalize.py --out generalization_seeds
 ```
 
-第一条训练 diverse（不带参数时训练 original、mixed；已完成的组会跳过），中断后自动从 `latest.pth` 续训，学习曲线写在 `experiments/long_run/runs/<arm>/history.jsonl`。第二条在验证集上比较所有已训练完的组，结果写入 `experiments/long_run/generalization.json`。
+训练中断后使用同一命令从 `latest.pth` 续训，已完成的组会跳过。学习曲线在各运行目录的 `history.jsonl` 中，指定种子时目录名为 `<arm>_s<SEED>`。最后一条命令将多种子结果写入 `experiments/long_run/generalization_seeds.json`。
 
 重新汇总第一轮：
 
@@ -110,4 +118,4 @@ python experiments/long_run/generalize.py
 python experiments/quality_probe/score_scale.py --seeds 20261125
 ```
 
-注意：起始权重只训练了 1,000 步（batch 2），论文为 80,000 步（batch 16），本地基线 F1 约 78–84%，论文为 91.82%。正式结论前需要至少一个充分训练的基线。
+本地长训基线 original 训练了 20,000 步，每批 2 对图（batch size），相当于遍历训练集约 5.6 轮（epoch），两图清晰时验证集 F1 为 90.07。原论文训练 80,000 步，每批 16 对图，测试集 F1 为 91.82。训练量和评估集都不同，这两个分数不能直接比较。

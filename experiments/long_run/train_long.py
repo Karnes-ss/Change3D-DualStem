@@ -5,7 +5,9 @@ degradation plan comes from a separate numpy generator, so only the inputs diffe
 - original: clean pairs only;
 - mixed: half of the pairs have one date replaced by a 2x or 4x low-resolution version;
 - diverse: the same pairs and dates as mixed, but degraded by a random blur/resize/noise/JPEG
-  chain (degradations.CHAIN) drawn from a third generator.
+  chain (degradations.CHAIN) drawn from a third generator;
+- wide: the same pairs and dates as mixed, always area-downsampled with one factor drawn
+  uniformly from [1.5, 6] by the third generator, then bilinearly resized back.
 Validation runs at fixed steps on clean and one-sided low-resolution views; test data is never read.
 """
 import argparse
@@ -23,13 +25,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 import torch
 from data.transforms import BCDTransforms
-from degradations import CHAIN, lower_resolution, random_chain
+from degradations import CHAIN, lower_resolution, random_chain, resize
 from model.trainer import Trainer
 from model.utils import BCEDiceLoss
 from reproduce_bcd import batch, metrics, sorted_dataset, write_json
 
 
-ARMS = ("original", "mixed", "diverse")
+ARMS = ("original", "mixed", "diverse", "wide")
 # view: (low-resolution input slot, factor); slot 1 is the earlier date, 2 the later one, 0 none
 VIEWS = {"clean": (0, 1), "old_2x": (1, 2), "new_2x": (2, 2), "old_4x": (1, 4), "new_4x": (2, 4)}
 CONDITIONS = ((1, 2), (2, 2), (1, 4), (2, 4))
@@ -37,6 +39,8 @@ TRAINING_DEGRADATION = {
     "original": "none",
     "mixed": "per pair, clean with p=0.5, else one of old/new x 2x/4x area downsampling uniformly",
     "diverse": f"same clean/degraded pairs and dates as mixed; degraded date gets a random chain {CHAIN}",
+    "wide": "same clean/degraded pairs and dates as mixed; every degraded date gets area "
+            "downsampling with a uniform factor from 1.5 to 6, followed by bilinear upsampling",
 }
 
 
@@ -45,8 +49,8 @@ def draw_plan(rng, size):
     return [(0, 1) if rng.random() < .5 else CONDITIONS[int(rng.integers(len(CONDITIONS)))] for _ in range(size)]
 
 
-def degrade(pre, post, plan, chain_rng=None):
-    """Lower one date per planned pair; with chain_rng, use a random chain instead of the planned ratio."""
+def degrade(pre, post, plan, chain_rng=None, *, wide=False):
+    """Degrade the planned date using its integer ratio, a wide area resize, or a random chain."""
     chains = []
     for i, (slot, ratio) in enumerate(plan):
         if slot == 0:
@@ -54,6 +58,10 @@ def degrade(pre, post, plan, chain_rng=None):
         side = pre if slot == 1 else post
         if chain_rng is None:
             side[i:i + 1] = lower_resolution(side[i:i + 1], ratio)
+        elif wide:
+            factor = float(chain_rng.uniform(*CHAIN["resize_factor"]))
+            side[i:i + 1] = resize(side[i:i + 1], factor, "area")
+            chains.append({"resize": factor})
         else:
             side[i:i + 1], params = random_chain(side[i:i + 1], chain_rng)
             chains.append(params)
@@ -160,6 +168,7 @@ def main():
     wall = time.perf_counter()
     losses, seen = [], {f"{s}_{r}": 0 for s, r in ((0, 1),) + CONDITIONS}
     chain_steps = {"blur": 0, "resize": 0, "noise": 0, "jpeg": 0}
+    wide_factors_since_log = []
     for step in range(start_step + 1, args.steps + 1):
         model.train()
         if cursor >= len(order):
@@ -168,11 +177,14 @@ def main():
         ids = order[cursor:cursor + args.batch_size]
         cursor += len(ids)
         pre, post, target = batch(train_data, ids, args.device)
-        # Drawn in every arm so the generator stays aligned; original ignores it, diverse keeps
-        # the planned pairs and dates but replaces the 2x/4x ratio with a random chain.
+        # All arms draw the same plan. Wide and diverse keep its pairs and dates and draw
+        # the degradation parameters from chain_rng without advancing the plan generator.
         plan = draw_plan(degradation, len(ids))
         if args.arm != "original":
-            pre, post, chains = degrade(pre, post, plan, chain_rng if args.arm == "diverse" else None)
+            pre, post, chains = degrade(pre, post, plan, chain_rng if args.arm != "mixed" else None,
+                                        wide=args.arm == "wide")
+            if args.arm == "wide":
+                wide_factors_since_log.extend(params["resize"] for params in chains)
             for slot, ratio in plan:
                 seen[f"{slot}_{ratio}"] += 1
             for params in chains:
@@ -190,11 +202,19 @@ def main():
         loss.backward()
         optimizer.step()
         losses.append(loss.item())
-        if step == 1 or step % args.log_every == 0:
+        if step == 1 or step % args.log_every == 0 or (args.arm == "wide" and step == args.steps):
             record = dict(step=step, train_loss=float(np.mean(losses)), lr=lr,
                           elapsed_seconds=time.perf_counter() - wall,
                           peak_allocated_MiB=torch.cuda.max_memory_allocated() / 2**20,
                           degraded_this_session=dict(seen), chain_steps_this_session=dict(chain_steps))
+            if args.arm == "wide":
+                record["wide_factors_since_log"] = dict(
+                    count=len(wide_factors_since_log),
+                    min=min(wide_factors_since_log, default=None),
+                    max=max(wide_factors_since_log, default=None),
+                    mean=float(np.mean(wide_factors_since_log)) if wide_factors_since_log else None,
+                )
+                wide_factors_since_log.clear()
             print(json.dumps(record), flush=True)
             with history.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record) + "\n")
