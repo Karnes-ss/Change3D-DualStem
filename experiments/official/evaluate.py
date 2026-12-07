@@ -1,0 +1,232 @@
+"""Evaluate official-schedule runs on every pre-registered condition of PLAN.md 3.5.
+
+Views (one date degraded unless stated):
+- the 14 views of experiments/long_run/generalize.py (clean, area 3x/4x/8x, bicubic 4x, blur, JPEG, noise);
+- the 6 unseen views of experiments/long_run/unseen_types.py (haze, motion blur, photometric shift);
+- SILI protocol: later image bicubic-downsampled 5x/6x/8x (4x is already in the list);
+- HiCD protocol (its Eq. 1): later image blurred by an isotropic or anisotropic Gaussian kernel, downsampled
+  4x or 8x with a random interpolation, plus white Gaussian noise, then bicubic-upsampled back. Parameter
+  ranges follow HiCD Sec. IV-A. Two readings are ours: the noise level 25/255 is used as the standard
+  deviation bound, and the shorter width of an anisotropic kernel is drawn from U(0.5, longer width).
+Every random draw is keyed by the tile index, so all runs see identical inputs. Per-tile confusion counts
+are cached per run. The summary pairs runs by seed and resamples scenes (10,000 draws, seed 1701).
+Use --split test only once, after all runs are final.
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+for path in (ROOT, ROOT / "scripts", ROOT / "experiments" / "long_run"):
+    sys.path.insert(0, str(path))
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+import generalize as g
+from unseen_types import transform as unseen
+
+UNSEEN = ("haze", "motion_blur", "photometric")
+PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("diverse", "mixed"), ("wide", "mixed"),
+         ("diverse", "wide"), ("mixed", "original")]
+
+
+def hicd(x, ids, scale):
+    """HiCD Eq. 1 on a batch in [-1, 1]: blur -> downsample (random interpolation) -> noise -> bicubic up."""
+    out = []
+    size = x.shape[-1]
+    for row, tile in enumerate(ids):
+        r = np.random.default_rng([int(tile), scale, 2401])
+        k = int(r.choice(np.arange(7, 22, 2)))
+        if r.random() < .5:
+            s1 = s2 = r.uniform(.1, 2.4)
+            theta = 0.
+        else:
+            theta = r.uniform(0, np.pi)
+            s1 = r.uniform(.5, 6.)
+            s2 = r.uniform(.5, s1)
+        grid = np.arange(k) - k // 2
+        xx, yy = np.meshgrid(grid, grid)
+        rot = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+        inv = np.linalg.inv(rot @ np.diag([s1 ** 2, s2 ** 2]) @ rot.T)
+        pts = np.stack([xx, yy], -1)
+        kernel = np.exp(-.5 * np.einsum("...i,ij,...j->...", pts, inv, pts))
+        kernel = torch.as_tensor(kernel / kernel.sum(), dtype=x.dtype, device=x.device)
+        mode = ("bilinear", "nearest", "bicubic")[int(r.integers(3))]
+        sigma = r.uniform(0, 25 / 255)
+        noise = torch.randn((3, size // scale, size // scale),
+                            generator=torch.Generator().manual_seed(int(r.integers(2 ** 31)))).to(x.device)
+        image = (x[row:row + 1] + 1) / 2
+        image = F.conv2d(F.pad(image, [k // 2] * 4, mode="reflect"), kernel.expand(3, 1, k, k), groups=3)
+        extra = dict(align_corners=False) if mode != "nearest" else {}
+        image = F.interpolate(image, size=(size // scale, size // scale), mode=mode, **extra)
+        image = image + sigma * noise
+        image = F.interpolate(image, size=(size, size), mode="bicubic", align_corners=False)
+        out.append(image.clamp(0, 1) * 2 - 1)
+    return torch.cat(out)
+
+
+def view_functions():
+    views = {"clean": None}
+    for view in g.VIEWS[1:]:
+        side, name = view.split("_", 1)
+        views[view] = (side, lambda x, ids, name=name: g.DEGRADATIONS[name](x, ids))
+    for name in UNSEEN:
+        for side in ("old", "new"):
+            views[f"{side}_{name}"] = (side, lambda x, ids, name=name: unseen(x, name, ids))
+    for factor in (5, 6, 8):
+        views[f"new_bicubic_{factor}x"] = ("new", lambda x, ids, f=factor: g.bicubic(x, f))
+    for factor in (4, 8):
+        views[f"new_hicd_x{factor}"] = ("new", lambda x, ids, f=factor: hicd(x, ids, f))
+    return views
+
+
+@torch.inference_mode()
+def run_counts(run, args, cfg, data, names, views):
+    folder = args.runs / run
+    checkpoint = folder / f"step_{args.step:05d}.pth"
+    cache = folder / f"eval_{args.split}_step{args.step:05d}.npz"
+    identity = dict(tiles=names, views=np.array(list(views)), stamp=checkpoint.stat().st_mtime_ns,
+                    size=checkpoint.stat().st_size, protocol=1)
+    if cache.exists() and not args.limit:
+        with np.load(cache) as src:
+            if all(k in src and np.array_equal(src[k], v) for k, v in identity.items()):
+                return src["counts"]
+        raise ValueError(f"Cache identity mismatch: {cache}")
+    model = g.Trainer(cfg).to("cuda").float()
+    model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
+    model.eval()
+    counts = np.zeros((len(names), len(views), 4), dtype=np.int64)
+    for start in range(0, len(names), args.eval_batch_size):
+        ids = list(range(start, min(start + args.eval_batch_size, len(names))))
+        pre, post, target = g.batch(data, ids, "cuda")
+        truth = target.long().flatten(1) * 2
+        for v, (view, spec) in enumerate(views.items()):
+            a, b = pre, post
+            if spec is not None:
+                side, fn = spec
+                if side == "old":
+                    a = fn(pre, ids)
+                else:
+                    b = fn(post, ids)
+            predicted = (model.update_bcd(a, b) > .5).long().flatten(1)
+            for j, row in enumerate(truth + predicted):
+                counts[start + j, v] = torch.bincount(row, minlength=4).cpu().numpy()
+        if start % 256 == 0:
+            print(f"{run}: {start}/{len(names)} tiles", flush=True)
+    if not args.limit:
+        tmp = cache.with_suffix(".tmp.npz")
+        np.savez_compressed(tmp, counts=counts, **identity)
+        tmp.replace(cache)
+    return counts
+
+
+def f1(cm):
+    tn, fp, fn, tp = np.moveaxis(cm, -1, 0)
+    return 100 * 2 * tp / np.maximum(2 * tp + fp + fn, 1)
+
+
+def summarize(counts, configs, scenes, views, step, split):
+    names = list(views)
+    degraded = [i for i, v in enumerate(names) if v != "clean"]
+    ids = np.unique(scenes)
+    weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
+
+    def with_aggregates(score):  # append mean and worst over degraded views
+        return np.concatenate([score, score[..., degraded].mean(-1, keepdims=True),
+                               score[..., degraded].min(-1, keepdims=True)], -1)
+
+    columns = names + ["mean_degraded", "worst_degraded"]
+    point, boot, runs = {}, {}, {}
+    for run, c in counts.items():
+        total = c.sum(axis=0)
+        point[run] = with_aggregates(f1(total))
+        per_scene = np.stack([c[scenes == s].sum(axis=0) for s in ids])
+        boot[run] = with_aggregates(f1(np.einsum("bs,svk->bvk", weights, per_scene)))
+        runs[run] = dict(arm=configs[run]["arm"], seed=configs[run]["seed"],
+                         views={v: g.metrics(total[i].reshape(2, 2)) for i, v in enumerate(names)},
+                         f1={col: float(point[run][i]) for i, col in enumerate(columns)})
+    by_arm = {}
+    for run, cfg in configs.items():
+        by_arm.setdefault(cfg["arm"], {})[cfg["seed"]] = run
+    contrasts = {}
+    for b, a in PAIRS:
+        if a not in by_arm or b not in by_arm:
+            continue
+        seeds = sorted(set(by_arm[a]) & set(by_arm[b]))
+        if not seeds:
+            continue
+        pairs = [(by_arm[b][s], by_arm[a][s]) for s in seeds]
+        deltas = np.stack([point[x] - point[y] for x, y in pairs])
+        limits = np.percentile(np.mean([boot[x] - boot[y] for x, y in pairs], axis=0), [2.5, 97.5], axis=0)
+        contrasts[f"{b}_minus_{a}"] = {col: dict(by_seed=dict(zip(seeds, deltas[:, i].tolist())),
+                                                 mean=float(deltas[:, i].mean()), ci95=limits[:, i].tolist(),
+                                                 all_seeds_positive=bool((deltas[:, i] > 0).all()))
+                                       for i, col in enumerate(columns)}
+    decisions = {}
+    for b in ("diverse_new", "distill"):
+        c = contrasts.get(f"{b}_minus_diverse")
+        if not c:
+            continue
+        stable = c["mean_degraded"]["ci95"][0] > 0 and c["mean_degraded"]["all_seeds_positive"]
+        severe = all(c[v]["mean"] >= 2 and c[v]["ci95"][0] > 0 for v in ("new_area_8x", "new_hicd_x8"))
+        clean_ok = c["clean"]["mean"] >= -.3
+        verdict = ("clear improvement" if stable and severe else "small but stable improvement" if stable
+                   else "no clear improvement")
+        decisions[b] = dict(stable=stable, severe=severe, clean_ok=clean_ok,
+                            verdict=verdict if clean_ok else verdict + " (clean drop above 0.3)")
+    return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names,
+                aggregates=dict(mean_degraded="mean F1 over all non-clean views",
+                                worst_degraded="lowest F1 over non-clean views"),
+                units=dict(run_metrics="fraction", f1="percent", contrasts="percentage points"),
+                bootstrap=dict(unit="scene", draws=10000, seed=1701, pairing="by seed"),
+                runs=runs, contrasts=contrasts, decisions=decisions)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--runs", type=Path, default=HERE / "runs", help="folder holding one directory per run")
+    p.add_argument("--select", nargs="+", help="run directories to evaluate (default: all with the checkpoint)")
+    p.add_argument("--step", type=int, default=80000)
+    p.add_argument("--split", choices=("val", "test"), default="val")
+    p.add_argument("--file-root", type=Path, help="override the dataset folder stored in config.json")
+    p.add_argument("--pretrained", help="override the X3D weights path stored in config.json")
+    p.add_argument("--eval-batch-size", type=int, default=16)
+    p.add_argument("--limit", type=int, default=0, help="first N tiles only, no cache (smoke tests)")
+    p.add_argument("--out", type=Path, help="summary JSON (default: experiments/official/evaluation_<split>.json)")
+    args = p.parse_args()
+    runs = args.select or sorted(d.name for d in args.runs.iterdir() if (d / f"step_{args.step:05d}.pth").is_file())
+    if not runs:
+        p.error(f"No run with step_{args.step:05d}.pth under {args.runs}")
+    configs = {r: json.loads((args.runs / r / "config.json").read_text(encoding="utf-8")) for r in runs}
+    base = dict(configs[runs[0]])
+    for cfg in configs.values():
+        if cfg["file_root"] != base["file_root"]:
+            raise ValueError("Runs were trained on different dataset folders")
+    if args.file_root:
+        base["file_root"] = str(args.file_root)
+    if args.pretrained:
+        base["pretrained"] = args.pretrained
+    cfg = SimpleNamespace(**base)
+    _, transform = g.BCDTransforms.get_transform_pipelines(cfg)
+    data = g.sorted_dataset(Path(cfg.file_root), args.split, transform, 0)
+    if args.limit:
+        for key in ("file_list", "pre_images", "post_images", "label_change"):
+            setattr(data, key, getattr(data, key)[:args.limit])
+    names = np.array(data.file_list)
+    scenes = np.array([int(n.split("_")[1]) for n in names])
+    views = view_functions()
+    counts = {r: run_counts(r, args, cfg, data, names, views) for r in runs}
+    summary = summarize(counts, configs, scenes, views, args.step, args.split)
+    out = args.out or HERE / f"evaluation_{args.split}{'_smoke' if args.limit else ''}.json"
+    g.write_json(out, summary)
+    for b, verdict in summary["decisions"].items():
+        print(f"{b} vs diverse: {verdict['verdict']}")
+    print(f"Wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

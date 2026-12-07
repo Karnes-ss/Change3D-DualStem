@@ -1,6 +1,8 @@
 # Change3D-CrossRes
 
-计算机视觉课程期末项目：两期航拍图清晰度不同时，Change3D 的建筑变化检测会漏检多少，以及怎样减少漏检。
+计算机视觉课程期末项目：两期航拍图中有一期变差（变模糊、分辨率变低、有噪声或被压缩）时，Change3D 的建筑变化检测会怎样出错、为什么出错，以及怎样针对原因改进。
+
+研究计划、创新点、实验设计和预先登记的评估规则见 [PLAN.md](PLAN.md)，参考文献见 [docs/references.bib](docs/references.bib)。
 
 本仓库基于 [Change3D](https://github.com/zhuduowang/Change3D)（CVPR 2025，commit `2f51dea`）。原仓库说明见 [README_Change3D.md](README_Change3D.md)。上游没有附带开源许可证，公开发布前请保留来源说明。
 
@@ -10,14 +12,17 @@
 
 - 只用清晰图训练的模型，新图低清时 F1 明显下降，4 倍时几乎失效；旧图低清的影响小得多。
 - 训练时混入低清图（mixed）能补回大部分。
-- 本项目的方法是 diverse。训练时随机选取部分图对，对其中随机一期施加一组随机退化（degradation chain），推理时无需知道哪一期退化。detail 模块在 1,000 步短训中表现低于 mixed，已放弃，代码保留在 `experiments/quality_probe/`。
+- 退化旧图和退化新图导致的错误类型不同：前者主要是误报，后者主要是漏检。
+- 训练时随机退化一期（diverse、wide）是已有工作（SILI、HiCD）中常见的做法，本项目把它们作为对照，重点分析错误从哪里来，再检验两种按原因设计的改进（A：多退化较晚拍摄的一期；B：参考 HiCD 的感知帧相关性蒸馏）。
+- 早期尝试的 detail 模块在 1,000 步短训中低于 mixed，已放弃，代码保留在 `experiments/quality_probe/`。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | `model/` `data/` `scripts/` `utils/` `eval_func/` | Change3D 代码；`model/trainer.py`、`scripts/train_BCD.py` 有本地修改，`scripts/prepare_levir.py` 等为本地新增，见 [REPRODUCTION.md](REPRODUCTION.md) |
-| `experiments/long_run/` | **当前方向**：original / mixed / diverse 从 X3D 预训练权重开始各训练 20,000 步（batch 2），每 2,500 步在验证集五种视图上评估（`train_long.py`、`launch.sh`）；退化函数在 `degradations.py`；泛化测试 `generalize.py` |
+| `experiments/official/` | **正式实验**（官方训练设置：batch 16、80,000 步，在 AutoDL RTX 4090 上运行）：训练 `train_official.py`、Linux 启动脚本 `launch.sh`、全部预登记条件的评估 `evaluate.py`，用法见该目录的 README |
+| `experiments/long_run/` | **预实验**（本机 20,000 步、batch 2）：original / mixed / wide / diverse 的训练（`train_long.py`、`launch.sh`）；退化函数 `degradations.py`；泛化测试 `generalize.py`；误报与漏检位置分析 `error_analysis.py`；未见过的退化 `unseen_types.py` |
 | `experiments/quality_probe/` | 跨分辨率短训实验（1,000 步续训，含已放弃的 detail 模块） |
 | `experiments/full_shift/protocol.json` | 所有实验共用的路径配置（数据集、主干、起始权重、代码根目录） |
 | `experiments/` 其余文件夹 | 之前的方向：影像错位（`shift_probe`、`full_shift`）、感知帧一致性与输出一致性（`pf_validation`、`bc_trial`）、切块边缘（`seam_probe`）、配准（`registration_pilot`） |

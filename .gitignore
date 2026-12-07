@@ -17,6 +17,8 @@ experiments/full_shift/scenes/
 experiments/quality_probe/resolution_trial/
 experiments/quality_probe/scale_trial/
 experiments/long_run/runs/
+experiments/official/runs*/
+experiments/*/*_smoke.json
 *.npz
 *.lock
 *.log

@@ -1,0 +1,73 @@
+# 正式实验：官方训练设置
+
+设计依据见仓库根目录的 [PLAN.md](../../PLAN.md)，重点看 3.2、3.4、3.5 节。
+
+本目录的训练使用 Change3D 官方设置：batch 16，80,000 步，Adam，lr 2e-4，poly 衰减，前 200 步 warmup，数据增强沿用官方代码。
+
+与官方 `scripts/train_BCD.py` 相比，有两处不同：
+- **配对设计**：训练时所有随机性都由（种子，样本序号）决定，与数据加载进程数无关。因此同一种子下，各组用到的图块、增强方式和被退化的日期完全相同。
+- **报告用的模型**：一律取第 80,000 步的权重。验证集上表现最好的步数只记录下来，不用于挑选模型。
+
+## 文件
+
+| 文件 | 作用 |
+|---|---|
+| `train_official.py` | 训练，共 6 组：original、mixed、wide、diverse、diverse_new（方案 A）、distill（方案 B） |
+| `launch.sh` | Linux 启动脚本：按顺序训练、自动续训，同一错误连续出现两次就停止 |
+| `evaluate.py` | 在 PLAN.md 3.5 列出的全部条件下评估：14 种原有视图、6 种未见过的退化、SILI 设定、HiCD 设定；输出按种子配对的比较结果和判定结论 |
+
+误报与漏检的位置分析沿用预实验的脚本 `experiments/long_run/error_analysis.py`，用 `--runs-root` 和 `--step` 指向正式实验的运行目录。
+
+## 在 AutoDL 上运行（仓库根目录，Linux）
+
+```bash
+export FILE_ROOT=/root/autodl-tmp/LEVIR-CD-256
+export PRETRAINED=weights/X3D_L.pyth
+export RUNS=/root/autodl-tmp/official_runs
+```
+
+**1. 门槛测试**：只训练 original 一次，种子用默认的 20261126。
+
+```bash
+bash experiments/official/launch.sh original
+```
+
+测速可以先单独跑一小段，例如 200 步，跑完自动退出：
+
+```bash
+python experiments/official/train_official.py --arm original --file-root $FILE_ROOT --pretrained $PRETRAINED --output /root/autodl-tmp/speed_test --num-workers 8 --stop-after 200
+```
+
+**2. 正式训练**：门槛测试通过后，训练其余 11 次。可以按显卡分配到不同的终端，或不同的 tmux 窗口。
+
+```bash
+bash experiments/official/launch.sh mixed wide diverse diverse_new
+SEED=20261127 bash experiments/official/launch.sh diverse diverse_new
+SEED=20261128 bash experiments/official/launch.sh diverse diverse_new
+TEACHER=$RUNS/original/step_80000.pth bash experiments/official/launch.sh distill
+TEACHER=$RUNS/original/step_80000.pth SEED=20261127 bash experiments/official/launch.sh distill
+TEACHER=$RUNS/original/step_80000.pth SEED=20261128 bash experiments/official/launch.sh distill
+```
+
+**3. 评估**：先在验证集上评估全部条件。
+
+```bash
+python experiments/official/evaluate.py --runs $RUNS --file-root $FILE_ROOT --pretrained $PRETRAINED
+python experiments/long_run/error_analysis.py --runs-root $RUNS --step 80000 --out error_analysis_official
+```
+
+**测试集只在全部运行定稿后评估一次**：
+
+```bash
+python experiments/official/evaluate.py --runs $RUNS --split test --file-root $FILE_ROOT --pretrained $PRETRAINED
+```
+
+## 检查要点
+
+- **方案 A**：`history.jsonl` 中的 `degraded_later` 应约占 `degraded` 的 75%；diverse 约为 50%。
+- **方案 B**：第 1 步会打印 `distill_ratio_step1` 和 `distill_scale`。如果蒸馏损失与任务损失相差超过 10 倍，按 PLAN.md 3.2 的固定规则统一缩放。各项蒸馏损失记录在 `distill_terms` 中。
+- **本机冒烟测试已确认的内容**：
+  - 进程数为 0 或 2 时，读出的数据完全一致；
+  - 各组的样本完全配对；
+  - 中断后续训能正确衔接；
+  - 提取特征用的前向函数，与官方 `update_bcd` 的输出完全一致。

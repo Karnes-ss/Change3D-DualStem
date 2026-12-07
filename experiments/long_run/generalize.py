@@ -120,11 +120,11 @@ def load_run_counts(run, config, args, cfg, data, names, scenes):
     return counts
 
 
-def summarize(counts, configs, scenes, step):
+def summarize(counts, configs, scenes, step, views=VIEWS):
     ids = np.unique(scenes)
     # The same draw of scenes is used for every run, every seed and every view.
     weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
-    summary = dict(split="val", step=step, tiles=len(scenes), scenes=len(ids), views=VIEWS,
+    summary = dict(split="val", step=step, tiles=len(scenes), scenes=len(ids), views=views,
                    units={"run_metrics": "fraction", "arm_f1": "percent", "contrasts": "percentage points"},
                    bootstrap={"unit": "scene", "draws": 10000, "seed": 1701,
                               "interval": "paired across runs; observed training seeds held fixed"},
@@ -139,14 +139,14 @@ def summarize(counts, configs, scenes, step):
         seed_runs[seed] = name
         total = c.sum(axis=0)
         summary["runs"][name] = dict(arm=arm, seed=seed, views={
-            view: metrics(total[v].reshape(2, 2)) for v, view in enumerate(VIEWS)})
+            view: metrics(total[v].reshape(2, 2)) for v, view in enumerate(views)})
         point[name] = f1(total)
         per_scene = np.stack([c[scenes == scene].sum(axis=0) for scene in ids])
         boot[name] = f1(np.einsum("bs,svk->bvk", weights, per_scene))
 
     for arm, seed_runs in by_arm.items():
         values = {}
-        for v, view in enumerate(VIEWS):
+        for v, view in enumerate(views):
             per_seed = {seed: float(point[name][v]) for seed, name in sorted(seed_runs.items())}
             scores = list(per_seed.values())
             values[view] = dict(by_seed=per_seed, mean=float(np.mean(scores)), min=min(scores), max=max(scores))
@@ -163,7 +163,7 @@ def summarize(counts, configs, scenes, step):
         boot_mean = np.mean([boot[a] - boot[b] for a, b in pairs], axis=0)
         limits = np.percentile(boot_mean, [2.5, 97.5], axis=0)
         values = {}
-        for v, view in enumerate(VIEWS):
+        for v, view in enumerate(views):
             diffs = deltas[:, v]
             values[view] = dict(by_seed=dict(zip(seeds, diffs.tolist())), mean=float(diffs.mean()),
                                 scene_ci95=limits[:, v].tolist(),
