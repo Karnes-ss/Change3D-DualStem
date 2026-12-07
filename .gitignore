@@ -9,6 +9,7 @@ exp/
 weights/
 outputs/
 docs/course/
+docs/papers/
 
 # Experiment run outputs (checkpoints, per-scene counts, logs); summaries stay tracked
 experiments/*/run/
