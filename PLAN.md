@@ -134,7 +134,9 @@ HiCD 未公开代码，按论文原文（III-B、III-C 节，式 5–12）实现
 
 只发在 arXiv 上的预印本（ChangeJEPA 等）只在相关工作中提及，不用来支撑主要结论。
 
-论文 PDF 放在 `docs/papers/`，该目录不提交到仓库。
+报告用的 BibTeX 放在 [docs/references.bib](docs/references.bib)，另外加入了数据集 LEVIR-CD、主干网络 X3D 和知识蒸馏（Hinton 2015）的出处。其中标 TODO 的字段，要在写报告前核对。
+
+论文 PDF 放在本地的 `docs/papers/`，不提交到仓库，因为 IEEE 等出版社的 PDF 不允许转发。组员可以按文献标题，自己通过学校图书馆或 arXiv 下载。
 
 ## 5. 待办
 
