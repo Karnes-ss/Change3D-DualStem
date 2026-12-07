@@ -26,7 +26,10 @@ C1 的实测（mixed，种子 20261126，验证集，P 为查准率、R 为查�
 - 只退化旧图、缩小 8 倍：P 75.1、R 89.3。
 - 只退化新图、缩小 8 倍：P 67.8、R 32.6。
 
-C1 的待核实项：FWISN（IEEE TGRS 2025）提出了“两期影像之间与分辨率无关的不对等关系”，需要读全文确认是否与 C1 重合。如果重合，引用它，并说明本项目从错误类型的角度、在 Change3D 上做了验证。
+C1 与 FWISN（IEEE TGRS 2025）的关系（已读全文）：
+- FWISN 发现，某一期影像的高频成分（边缘）与变化标签更吻合，而且这种“时间上的不对等关系”不随分辨率改变。它按每个样本的高频熵，决定使用哪一期的高频信息，并据此设计网络结构。
+- FWISN 的实验只降低了新图（T2）的分辨率（LEVIR-CD 4×、SV-CD 8×），没有比较退化旧图和退化新图，也没有按退化方向分析误报和漏检。因此，C1 的现象部分不在它的覆盖范围内。
+- C1 的解释（变化的证据集中在某一期）与 FWISN 的发现一致。报告中引用 FWISN 作为这一解释的依据，不把它写成本项目的独立发现。
 
 C1 的解释假设：模型学到的规则是“新图有建筑、旧图没有，就算变化”。哪一期模糊，那一期里的建筑就难以识别：
 - 旧图模糊：原有建筑被当成新建，造成误报。
@@ -115,7 +118,7 @@ HiCD 未公开代码，按论文原文（III-B、III-C 节，式 5–12）实现
 | Change3D | CVPR 2025 | 基础模型 |
 | SILI，Continuous Cross-resolution Remote Sensing Image Change Detection | IEEE TGRS 2023 | 跨分辨率协议，两种现实场景 |
 | HiCD，Change Detection in Quality-Varied Images via Hierarchical Correlation Distillation | 其 README 标注为 TGRS 2024 | 清晰度不同的图对，方案 B 的来源 |
-| FWISN | IEEE TGRS 2025 | 跨分辨率方法；需核实是否与 C1 重合 |
+| FWISN | IEEE TGRS 2025 | 跨分辨率方法；C1 解释的依据：某一期的高频成分与变化标签更吻合 |
 | RDENet | IEEE TGRS 2025 | 跨分辨率方法 |
 | Towards resolution-arbitrary remote sensing change detection with spatial-frequency dual domain learning | ISPRS Journal 2026 | 跨分辨率方法 |
 | Bridging the resolution gap: semantic-aware alignment for cross-resolution change detection | Pattern Recognition 2026 | 跨分辨率方法 |
@@ -133,7 +136,7 @@ HiCD 未公开代码，按论文原文（III-B、III-C 节，式 5–12）实现
 - [ ] 方案 A：diverse_new，3 个种子。
 - [ ] 方案 B：按 HiCD 原文实现，3 个种子。
 - [ ] 决定是否租卡；如果租，先完成 3.4 的第一步。
-- [ ] 下载 FWISN 全文（需要学校图书馆权限），核对 C1。
+- [x] 下载并核对 FWISN 全文：与 C1 的关系见第 2 节。
 - [ ] 定稿后在测试集上评估一次。
 - [ ] 准备 pre（≥5 分钟，内容见下）、英文报告、GitHub 页面和权重上传。
 
