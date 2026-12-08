@@ -35,6 +35,7 @@ export RUNS=/root/autodl-tmp/official_runs
 
 ```bash
 bash experiments/official/launch.sh original
+python experiments/official/gate_test.py --run $RUNS/original   # 训练结束后：只算测试集 clean F1，只能运行一次
 ```
 
 测速可以先单独跑一小段，例如 200 步，跑完自动退出：
