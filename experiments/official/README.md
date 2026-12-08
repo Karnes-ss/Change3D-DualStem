@@ -15,12 +15,17 @@
 | `train_official.py` | 训练，共 6 组：original、mixed、wide、diverse、diverse_new（方案 A）、distill（方案 B） |
 | `launch.sh` | Linux 启动脚本：按顺序训练、自动续训，同一错误连续出现两次就停止 |
 | `evaluate.py` | 在 PLAN.md 3.5 列出的全部条件下评估：14 种原有视图、6 种未见过的退化、SILI 设定、HiCD 设定；输出按种子配对的比较结果和判定结论 |
+| `feature_drift.py` | B 的前提检验：同一模型在清晰输入和退化输入下，内部特征的相关性差距（与 B 的蒸馏损失同一公式），以及它与 F1 的关系；只用验证集 |
 
 误报与漏检的位置分析沿用预实验的脚本 `experiments/long_run/error_analysis.py`，用 `--runs-root` 和 `--step` 指向正式实验的运行目录。
 
 ## 在 AutoDL 上运行（仓库根目录，Linux）
 
+**0. 环境**：把代码、数据包 `LEVIR-CD-256.tar`（放到 /root/autodl-tmp）和 `weights/X3D_L.pyth` 传到实例上，然后运行下面的脚本。它会核对校验值和图块数量，建立 Python 3.11 + torch 2.2.0+cu118 的 conda 环境，并把环境清单写入 `environment_autodl.txt`。
+
 ```bash
+bash experiments/official/setup_autodl.sh
+conda activate change3d
 export FILE_ROOT=/root/autodl-tmp/LEVIR-CD-256
 export PRETRAINED=weights/X3D_L.pyth
 export RUNS=/root/autodl-tmp/official_runs
@@ -54,6 +59,7 @@ TEACHER=$RUNS/original/step_80000.pth SEED=20261128 bash experiments/official/la
 ```bash
 python experiments/official/evaluate.py --runs $RUNS --file-root $FILE_ROOT --pretrained $PRETRAINED
 python experiments/long_run/error_analysis.py --runs-root $RUNS --step 80000 --out error_analysis_official
+python experiments/official/feature_drift.py --runs $RUNS --file-root $FILE_ROOT --pretrained $PRETRAINED
 ```
 
 **测试集只在全部运行定稿后评估一次**：
