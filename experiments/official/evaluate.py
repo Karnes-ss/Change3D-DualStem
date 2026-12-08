@@ -30,7 +30,8 @@ import generalize as g
 from unseen_types import transform as unseen
 
 UNSEEN = ("haze", "motion_blur", "photometric")
-PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("diverse", "mixed"), ("wide", "mixed"),
+PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "diverse"),
+         ("new_distill", "diverse_new"), ("new_distill", "distill"), ("diverse", "mixed"), ("wide", "mixed"),
          ("diverse", "wide"), ("mixed", "original")]
 
 
@@ -167,7 +168,7 @@ def summarize(counts, configs, scenes, views, step, split):
                                                  all_seeds_positive=bool((deltas[:, i] > 0).all()))
                                        for i, col in enumerate(columns)}
     decisions = {}
-    for b in ("diverse_new", "distill"):
+    for b in ("diverse_new", "distill", "new_distill"):
         c = contrasts.get(f"{b}_minus_diverse")
         if not c:
             continue
@@ -178,6 +179,13 @@ def summarize(counts, configs, scenes, views, step, split):
                    else "no clear improvement")
         decisions[b] = dict(stable=stable, severe=severe, clean_ok=clean_ok,
                             verdict=verdict if clean_ok else verdict + " (clean drop above 0.3)")
+    parts = [contrasts.get(f"new_distill_minus_{a}") for a in ("diverse_new", "distill")]
+    if "new_distill" in decisions and all(parts):
+        above = [c["mean_degraded"]["ci95"][0] > 0 for c in parts]
+        decisions["new_distill"]["combination"] = (
+            "complementary: above both single parts" if all(above) else
+            "no gain over either single part" if not any(above) else
+            "above only one single part")
     return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names,
                 aggregates=dict(mean_degraded="mean F1 over all non-clean views",
                                 worst_degraded="lowest F1 over non-clean views"),

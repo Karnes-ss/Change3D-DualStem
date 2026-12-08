@@ -12,7 +12,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `train_official.py` | 训练，共 6 组：original、mixed、wide、diverse、diverse_new（方案 A）、distill（方案 B） |
+| `train_official.py` | 训练，共 7 组：original、mixed、wide、diverse、diverse_new（方案 A）、distill（方案 B）、new_distill（A + B） |
 | `launch.sh` | Linux 启动脚本：按顺序训练、自动续训，同一错误连续出现两次就停止 |
 | `evaluate.py` | 在 PLAN.md 3.5 列出的全部条件下评估：14 种原有视图、6 种未见过的退化、SILI 设定、HiCD 设定；输出按种子配对的比较结果和判定结论 |
 | `feature_drift.py` | B 的前提检验：同一模型在清晰输入和退化输入下，内部特征的相关性差距（与 B 的蒸馏损失同一公式），以及它与 F1 的关系；只用验证集 |
@@ -21,7 +21,7 @@
 
 ## 在 AutoDL 上运行（仓库根目录，Linux）
 
-**0. 环境**：把代码、数据包 `LEVIR-CD-256.tar`（放到 /root/autodl-tmp）和 `weights/X3D_L.pyth` 传到实例上，然后运行下面的脚本。它会核对校验值和图块数量，建立 Python 3.11 + torch 2.2.0+cu118 的 conda 环境，并把环境清单写入 `environment_autodl.txt`。
+**0. 环境**：把代码传到实例上，然后运行下面的脚本。它在实例上直接下载 X3D-L 权重和 LEVIR-CD 原始压缩包（经 hf-mirror.com 镜像，两者都核对 SHA-256），用 `scripts/prepare_levir.py` 切成 256×256 小图并核对数量，建立 Python 3.11 + torch 2.2.0+cu118 的 conda 环境，并把环境清单写入 `environment_autodl.txt`。不从本机上传数据，因为家用宽带的上传速度太慢。
 
 ```bash
 bash experiments/official/setup_autodl.sh
@@ -43,15 +43,15 @@ bash experiments/official/launch.sh original
 python experiments/official/train_official.py --arm original --file-root $FILE_ROOT --pretrained $PRETRAINED --output /root/autodl-tmp/speed_test --num-workers 8 --stop-after 200
 ```
 
-**2. 正式训练**：门槛测试通过后，训练其余 11 次。可以按显卡分配到不同的终端，或不同的 tmux 窗口。
+**2. 正式训练**：门槛测试通过后，训练其余 14 次。可以按显卡分配到不同的终端，或不同的 tmux 窗口。
 
 ```bash
 bash experiments/official/launch.sh mixed wide diverse diverse_new
 SEED=20261127 bash experiments/official/launch.sh diverse diverse_new
 SEED=20261128 bash experiments/official/launch.sh diverse diverse_new
-TEACHER=$RUNS/original/step_80000.pth bash experiments/official/launch.sh distill
-TEACHER=$RUNS/original/step_80000.pth SEED=20261127 bash experiments/official/launch.sh distill
-TEACHER=$RUNS/original/step_80000.pth SEED=20261128 bash experiments/official/launch.sh distill
+TEACHER=$RUNS/original/step_80000.pth bash experiments/official/launch.sh distill new_distill
+TEACHER=$RUNS/original/step_80000.pth SEED=20261127 bash experiments/official/launch.sh distill new_distill
+TEACHER=$RUNS/original/step_80000.pth SEED=20261128 bash experiments/official/launch.sh distill new_distill
 ```
 
 **3. 评估**：先在验证集上评估全部条件。
@@ -70,7 +70,7 @@ python experiments/official/evaluate.py --runs $RUNS --split test --file-root $F
 
 ## 检查要点
 
-- **方案 A**：`history.jsonl` 中的 `degraded_later` 应约占 `degraded` 的 75%；diverse 约为 50%。
+- **方案 A**（diverse_new 和 new_distill）：`history.jsonl` 中的 `degraded_later` 应约占 `degraded` 的 75%；diverse 约为 50%。
 - **方案 B**：第 1 步会打印 `distill_ratio_step1` 和 `distill_scale`。如果蒸馏损失与任务损失相差超过 10 倍，按 PLAN.md 3.2 的固定规则统一缩放。各项蒸馏损失记录在 `distill_terms` 中。
 - **本机冒烟测试已确认的内容**：
   - 进程数为 0 或 2 时，读出的数据完全一致；

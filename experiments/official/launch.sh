@@ -6,7 +6,7 @@
 #   PRETRAINED X3D_L.pyth (default weights/X3D_L.pyth)
 #   RUNS       output root (default experiments/official/runs)
 #   SEED       seed; runs get an _s<seed> suffix when set (default seed 20261126, no suffix)
-#   TEACHER    step_80000.pth of an original run (required for arm distill)
+#   TEACHER    step_80000.pth of an original run (required for arms distill and new_distill)
 #   WORKERS    data loader workers (default 8); PY python interpreter (default python)
 # Finished runs (result.json) are skipped, interrupted runs resume from latest.pth, and a run stops
 # after two consecutive identical failures. Run it inside tmux or with nohup.
@@ -30,7 +30,7 @@ for arm in "$@"; do
   teacher_args=()
   case "$arm" in
     original|mixed|wide|diverse|diverse_new) ;;
-    distill) [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
+    distill|new_distill) [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
              teacher_args=(--teacher "$TEACHER") ;;
     *) echo "Unknown arm: $arm" >&2; exit 2 ;;
   esac

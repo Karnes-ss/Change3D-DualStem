@@ -4,6 +4,7 @@ import concurrent.futures
 import hashlib
 import io
 import json
+import os
 from pathlib import Path, PurePosixPath
 import time
 import urllib.request
@@ -14,7 +15,9 @@ SOURCES = {
     'val': ('0739bb257b0237631e58d196da6530bc82ff2eb5acb8056cd8444d2f94d058c7', 64),
     'test': ('0bdf73ebd220f392fd58dea8b6cb0e369a8d8d2f59c29827d2349178e3131287', 128),
 }
-BASE = 'https://huggingface.co/datasets/satellite-image-deep-learning/LEVIR-CD/resolve/6a6bb0a5b389403d81c05e33bf08bc0b9e5f13a6'
+# HF_ENDPOINT selects a Hugging Face mirror (e.g. https://hf-mirror.com); archives are checked by SHA256 either way.
+BASE = (os.environ.get('HF_ENDPOINT', 'https://huggingface.co').rstrip('/')
+        + '/datasets/satellite-image-deep-learning/LEVIR-CD/resolve/6a6bb0a5b389403d81c05e33bf08bc0b9e5f13a6')
 
 
 def sha256(path):

@@ -119,7 +119,7 @@ def summarize(results, configs, scenes, views):
     for run, cfg in configs.items():
         by_arm.setdefault(cfg["arm"], {})[cfg["seed"]] = run
     contrasts = {}
-    for b, a in PAIRS + [("diverse", "original"), ("distill", "original")]:
+    for b, a in PAIRS + [("diverse", "original"), ("distill", "original"), ("new_distill", "original")]:
         seeds = sorted(set(by_arm.get(a, {})) & set(by_arm.get(b, {})))
         if not seeds:
             continue

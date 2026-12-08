@@ -20,6 +20,8 @@ Arms:
   probability 0.5, so the later image takes 75% of the degraded dates.
 - distill: diverse inputs plus HiCD correlation distillation (self L_s1/L_s2, cross L_c and
   change-feature CFD; no global term) from a frozen teacher trained with arm=original.
+- new_distill: A and B together, diverse_new inputs plus the distill loss (2x2 design with diverse,
+  diverse_new and distill).
 Test data is never read.
 """
 import argparse
@@ -47,8 +49,10 @@ from model.utils import BCEDiceLoss
 from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
-ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill")
-CHAIN_ARMS = ("diverse", "diverse_new", "distill")
+ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill")
+CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill")
+LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
+DISTILL_ARMS = ("distill", "new_distill")  # B: correlation distillation from the original teacher
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
 HICD = dict(s1=1., s2=1., c=1., sfd=5., cfd=.25, max_side=32)
 TRAINING_DEGRADATION = {
@@ -58,6 +62,7 @@ TRAINING_DEGRADATION = {
     "diverse": f"same pairs and dates as mixed; random chain {CHAIN}",
     "diverse_new": "as diverse, but an earlier-date degradation moves to the later date with p=0.5",
     "distill": f"diverse inputs plus HiCD correlation distillation {HICD}",
+    "new_distill": f"diverse_new inputs plus HiCD correlation distillation {HICD}",
 }
 
 
@@ -114,11 +119,11 @@ class PairedTrain(Dataset):
         degraded = bool(plan.random() < .5)
         slot, ratio = CONDITIONS[int(plan.integers(len(CONDITIONS)))]
         later = 1 if swapped else 2
-        if self.arm == "diverse_new" and degraded and slot != later and rng(self.seed, k, 13).random() < .5:
+        if self.arm in LATER_ARMS and degraded and slot != later and rng(self.seed, k, 13).random() < .5:
             slot = later
         item = dict(label=label.float(), degraded=degraded, slot=slot if degraded else 0,
                     later_degraded=degraded and slot == later, index=index, swapped=swapped)
-        if self.arm == "distill":
+        if self.arm in DISTILL_ARMS:
             item.update(clean_pre=pre.clone(), clean_post=post.clone())
         steps = dict.fromkeys(("blur", "resize", "noise", "jpeg"), False)
         if degraded and self.arm != "original":
@@ -213,7 +218,7 @@ def main():
     p.add_argument("--file-root", type=Path, required=True)
     p.add_argument("--pretrained", required=True)
     p.add_argument("--output", type=Path, required=True)
-    p.add_argument("--teacher", type=Path, help="step_80000.pth of an arm=original run (distill only)")
+    p.add_argument("--teacher", type=Path, help="step_80000.pth of an arm=original run (distill arms only)")
     p.add_argument("--steps", type=int, default=80000)
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--lr", type=float, default=2e-4)
@@ -233,8 +238,8 @@ def main():
     args = p.parse_args()
     if min(args.steps, args.batch_size, args.eval_every, args.save_every) <= 0:
         p.error("steps, batch-size, eval-every and save-every must be positive")
-    if (args.arm == "distill") != (args.teacher is not None):
-        p.error("--teacher is required for arm=distill and only for it")
+    if (args.arm in DISTILL_ARMS) != (args.teacher is not None):
+        p.error("--teacher is required for the distill arms and only for them")
     args.dataset, args.num_perception_frame, args.num_class = "LEVIR-CD", 1, 1
     args.in_height = args.in_width = 256
     torch.set_num_threads(args.threads)
@@ -268,7 +273,8 @@ def main():
     config.update(torch_version=torch.__version__, cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(),
                   train_pairs=len(train_data.data), val_pairs=len(val_data), views=VIEWS,
                   commit=subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
-                                        capture_output=True).stdout.strip(),
+                                        capture_output=True).stdout.strip()
+                  or ((ROOT / "REVISION").read_text().strip() if (ROOT / "REVISION").is_file() else ""),
                   training_degradation=TRAINING_DEGRADATION[args.arm],
                   pairing="all sample randomness keyed by (seed, global sample index)")
     if not args.resume:
@@ -280,7 +286,7 @@ def main():
     model = Trainer(args).to(args.device).float()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
     teacher = None
-    if args.arm == "distill":
+    if args.arm in DISTILL_ARMS:
         teacher = Trainer(args).to(args.device).float()
         teacher.load_state_dict(torch.load(args.teacher, map_location="cpu"))
         teacher.eval().requires_grad_(False)
