@@ -4,7 +4,7 @@
 
 研究计划、创新点、实验设计和预先登记的评估规则见 [PLAN.md](PLAN.md)，参考文献见 [docs/references.bib](docs/references.bib)。
 
-本仓库基于 [Change3D](https://github.com/zhuduowang/Change3D)（CVPR 2025，commit `2f51dea`）。原仓库说明见 [README_Change3D.md](README_Change3D.md)。上游没有附带开源许可证，公开发布前请保留来源说明。
+本仓库基于 [Change3D](https://github.com/zhuduowang/Change3D)（CVPR 2025，commit `2f51dea`）。原仓库说明见 [README_Change3D.md](README_Change3D.md)。上游代码采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可证（见 README_Change3D.md）：使用时须注明出处、不得商用，本仓库的修改沿用同一许可证。
 
 ## 研究问题
 
@@ -14,7 +14,6 @@
 - 训练时混入低清图（mixed）能补回大部分。
 - 退化旧图和退化新图导致的错误类型不同：前者主要是误报，后者主要是漏检。
 - 训练时随机退化一期（diverse、wide）是已有工作（SILI、HiCD）中常见的做法，本项目把它们作为对照，重点分析错误从哪里来，再检验两种按原因设计的改进（A：多退化较晚拍摄的一期；B：参考 HiCD 的感知帧相关性蒸馏）。
-- 早期尝试的 detail 模块在 1,000 步短训中低于 mixed，已放弃，代码保留在 `experiments/quality_probe/`。
 
 ## 目录
 
@@ -23,29 +22,18 @@
 | `model/` `data/` `scripts/` `utils/` `eval_func/` | Change3D 代码；`model/trainer.py`、`scripts/train_BCD.py` 有本地修改，`scripts/prepare_levir.py` 等为本地新增，见 [REPRODUCTION.md](REPRODUCTION.md) |
 | `experiments/official/` | **正式实验**（官方训练设置：batch 16、80,000 步，在 AutoDL RTX 4090 上运行）：训练 `train_official.py`、Linux 启动脚本 `launch.sh`、全部预登记条件的评估 `evaluate.py`，用法见该目录的 README |
 | `experiments/long_run/` | **预实验**（本机 20,000 步、batch 2）：original / mixed / wide / diverse 的训练（`train_long.py`、`launch.sh`）；退化函数 `degradations.py`；泛化测试 `generalize.py`；误报与漏检位置分析 `error_analysis.py`；未见过的退化 `unseen_types.py` |
-| `experiments/quality_probe/` | 跨分辨率短训实验（1,000 步续训，含已放弃的 detail 模块） |
-| `experiments/full_shift/protocol.json` | 所有实验共用的路径配置（数据集、主干、起始权重、代码根目录） |
-| `experiments/` 其余文件夹 | 之前的方向：影像错位（`shift_probe`、`full_shift`）、感知帧一致性与输出一致性（`pf_validation`、`bc_trial`）、切块边缘（`seam_probe`）、配准（`registration_pilot`） |
-| `weights/` | X3D-L 主干和 1,000 步起始权重（不进 git） |
+| `weights/` | X3D-L 主干（不进 git） |
 | `outputs/` | 各阶段的 HTML 实验报告和论文中文精读（不进 git） |
 | `docs/course/` | 课程要求与报告模板（不进 git） |
 
-实验脚本互相引用（`quality_probe` 依赖 `bc_trial`、`seam_probe`、`full_shift`），请保持 `experiments/` 下的相对位置。
+`experiments/official/` 引用 `experiments/long_run/` 中的退化函数和评估代码，请保持两者在 `experiments/` 下的相对位置。
 
 ## 外部依赖
 
 - Python 环境：`C:\Users\Lenovo\Documents\Codex\2026-11-03\an\work\change3d-env\Scripts\python.exe`（Python 3.11.9，PyTorch 2.2.0+cu118）
 - 数据：`D:\CodexData\Change3D\LEVIR-CD-256`（256×256 图块：训练 7,120 / 验证 1,024 / 测试 2,048）
-- 换电脑时修改 `experiments/full_shift/protocol.json` 里的路径；起始权重会按其中的 SHA-256 校验。
 
 ## 当前进度（2026-12-01）
-
-跨分辨率第一轮（种子 20261125）：original / mixed / detail 三组各训练 1,000 步，全部 1,024 对验证图块已评估，汇总在 `experiments/quality_probe/scale_trial/summary_20261125.json`。
-
-- mixed 相对 original：四种单侧低清条件平均 F1 +14.58（场景 bootstrap 95% 区间 [10.57, 17.85]），但两张清晰时 F1 −4.84，主要是召回率下降。
-- detail 相对 mixed：四种单侧低清条件平均 F1 −1.01（[−1.31, −0.72]），五种条件全部略低。
-
-detail 模块暂停。第二个种子不再跑。2,048 对测试图保留给定稿方案。
 
 加长对照（2026-11-27 04:08 两组都已完成）。第 20,000 步验证集 F1（original → mixed）：clean 90.07 → 89.68，old_2x 87.97 → 89.49，new_2x 84.83 → 89.20，old_4x 73.15 → 88.68，new_4x 5.28 → 86.77。训练充分后，混入低清图在清晰图上的代价只剩 −0.39；单种子，测试集未用。
 
@@ -285,11 +273,5 @@ python experiments/long_run/generalize.py --out generalization_seeds
 ```
 
 训练中断后使用同一命令从 `latest.pth` 续训，已完成的组会跳过。学习曲线在各运行目录的 `history.jsonl` 中，指定种子时目录名为 `<arm>_s<SEED>`。最后一条命令将多种子结果写入 `experiments/long_run/generalization_seeds.json`。
-
-重新汇总第一轮：
-
-```bash
-python experiments/quality_probe/score_scale.py --seeds 20261125
-```
 
 本地长训基线 original 训练了 20,000 步，每批 2 对图（batch size），相当于遍历训练集约 5.6 轮（epoch），两图清晰时验证集 F1 为 90.07。原论文训练 80,000 步，每批 16 对图，测试集 F1 为 91.82。训练量和评估集都不同，这两个分数不能直接比较。

@@ -11,7 +11,7 @@ import torch.nn.functional as F
 
 
 def lower_resolution(x, factor):
-    # Same degradation as experiments/quality_probe/screen.py: area downsampling, bilinear upsampling.
+    # Area downsampling, then bilinear upsampling back to the input size.
     coarse = F.avg_pool2d(x, kernel_size=factor, stride=factor)
     return F.interpolate(coarse, size=x.shape[-2:], mode="bilinear", align_corners=False)
 
