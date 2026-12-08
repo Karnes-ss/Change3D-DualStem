@@ -33,7 +33,9 @@
 - Python 环境：`C:\Users\Lenovo\Documents\Codex\2026-11-03\an\work\change3d-env\Scripts\python.exe`（Python 3.11.9，PyTorch 2.2.0+cu118）
 - 数据：`D:\CodexData\Change3D\LEVIR-CD-256`（256×256 图块：训练 7,120 / 验证 1,024 / 测试 2,048）
 
-## 当前进度（2026-12-01）
+## 当前进度（2026-12-09）
+
+正式实验的门槛测试已通过（2026-12-09 02:00）。original 按官方设置训练 80,000 步，测试集上两图清晰时 F1 为 91.65（IoU 84.58，precision 92.52，recall 90.79），论文为 91.82，门槛为 90.8，结果见 [gate_test.json](experiments/official/gate_test.json)。测试集此后只在最终统一评估时再用一次。同一模型第 80,000 步的验证集 F1：clean 92.01，old_4x 79.99，new_4x 8.43。其余 14 次训练已自动开始，每次约 7 小时，与门槛测试的实测速度一致。
 
 加长对照（2026-11-27 04:08 两组都已完成）。第 20,000 步验证集 F1（original → mixed）：clean 90.07 → 89.68，old_2x 87.97 → 89.49，new_2x 84.83 → 89.20，old_4x 73.15 → 88.68，new_4x 5.28 → 86.77。训练充分后，混入低清图在清晰图上的代价只剩 −0.39；单种子，测试集未用。
 
@@ -274,4 +276,4 @@ python experiments/long_run/generalize.py --out generalization_seeds
 
 训练中断后使用同一命令从 `latest.pth` 续训，已完成的组会跳过。学习曲线在各运行目录的 `history.jsonl` 中，指定种子时目录名为 `<arm>_s<SEED>`。最后一条命令将多种子结果写入 `experiments/long_run/generalization_seeds.json`。
 
-本地长训基线 original 训练了 20,000 步，每批 2 对图（batch size），相当于遍历训练集约 5.6 轮（epoch），两图清晰时验证集 F1 为 90.07。原论文训练 80,000 步，每批 16 对图，测试集 F1 为 91.82。训练量和评估集都不同，这两个分数不能直接比较。
+本地长训基线 original 训练了 20,000 步，每批 2 对图（batch size），相当于遍历训练集约 5.6 轮（epoch），两图清晰时验证集 F1 为 90.07。原论文训练 80,000 步，每批 16 对图，测试集 F1 为 91.82。训练量和评估集都不同，这两个分数不能直接比较。正式实验的 original 按论文设置训练，测试集 F1 为 91.65，可以和论文直接比较。
