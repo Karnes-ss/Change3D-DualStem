@@ -12,6 +12,9 @@
 # after two consecutive identical failures. Run it inside tmux or with nohup.
 cd "$(dirname "$0")/../.." || exit 1
 PY=${PY:-python}
+# Batch 16 with the distillation terms peaks at 22.2 GiB on a 24 GB card; without expandable segments the
+# allocator fragments and runs out of memory. Allocation only, results are unchanged; used for every arm.
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 RUNS=${RUNS:-experiments/official/runs}
 LOG=$RUNS/launch.log
 : "${FILE_ROOT:?set FILE_ROOT to the LEVIR-CD-256 folder}"
