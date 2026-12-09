@@ -32,42 +32,46 @@ from unseen_types import transform as unseen
 UNSEEN = ("haze", "motion_blur", "photometric")
 PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "diverse"),
          ("new_distill", "diverse_new"), ("new_distill", "distill"), ("diverse", "mixed"), ("wide", "mixed"),
-         ("diverse", "wide"), ("mixed", "original")]
+         ("diverse", "wide"), ("mixed", "original"),
+         ("hicd_ft_distill", "hicd_ft"), ("hicd_ft", "diverse")]  # supplementary fine-tuning pair (PLAN.md 3.5)
+
+
+def hicd_one(x, r, scale):
+    """HiCD Eq. 1 on one image (1 x 3 x H x W, in [-1, 1]) with draws from the generator r:
+    blur -> downsample (random interpolation) -> noise -> bicubic up. Also used for training (hicd_ft arms)."""
+    size = x.shape[-1]
+    k = int(r.choice(np.arange(7, 22, 2)))
+    if r.random() < .5:
+        s1 = s2 = r.uniform(.1, 2.4)
+        theta = 0.
+    else:
+        theta = r.uniform(0, np.pi)
+        s1 = r.uniform(.5, 6.)
+        s2 = r.uniform(.5, s1)
+    grid = np.arange(k) - k // 2
+    xx, yy = np.meshgrid(grid, grid)
+    rot = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
+    inv = np.linalg.inv(rot @ np.diag([s1 ** 2, s2 ** 2]) @ rot.T)
+    pts = np.stack([xx, yy], -1)
+    kernel = np.exp(-.5 * np.einsum("...i,ij,...j->...", pts, inv, pts))
+    kernel = torch.as_tensor(kernel / kernel.sum(), dtype=x.dtype, device=x.device)
+    mode = ("bilinear", "nearest", "bicubic")[int(r.integers(3))]
+    sigma = r.uniform(0, 25 / 255)
+    noise = torch.randn((3, size // scale, size // scale),
+                        generator=torch.Generator().manual_seed(int(r.integers(2 ** 31)))).to(x.device)
+    image = (x + 1) / 2
+    image = F.conv2d(F.pad(image, [k // 2] * 4, mode="reflect"), kernel.expand(3, 1, k, k), groups=3)
+    extra = dict(align_corners=False) if mode != "nearest" else {}
+    image = F.interpolate(image, size=(size // scale, size // scale), mode=mode, **extra)
+    image = image + sigma * noise
+    image = F.interpolate(image, size=(size, size), mode="bicubic", align_corners=False)
+    return image.clamp(0, 1) * 2 - 1
 
 
 def hicd(x, ids, scale):
-    """HiCD Eq. 1 on a batch in [-1, 1]: blur -> downsample (random interpolation) -> noise -> bicubic up."""
-    out = []
-    size = x.shape[-1]
-    for row, tile in enumerate(ids):
-        r = np.random.default_rng([int(tile), scale, 2401])
-        k = int(r.choice(np.arange(7, 22, 2)))
-        if r.random() < .5:
-            s1 = s2 = r.uniform(.1, 2.4)
-            theta = 0.
-        else:
-            theta = r.uniform(0, np.pi)
-            s1 = r.uniform(.5, 6.)
-            s2 = r.uniform(.5, s1)
-        grid = np.arange(k) - k // 2
-        xx, yy = np.meshgrid(grid, grid)
-        rot = np.array([[np.cos(theta), -np.sin(theta)], [np.sin(theta), np.cos(theta)]])
-        inv = np.linalg.inv(rot @ np.diag([s1 ** 2, s2 ** 2]) @ rot.T)
-        pts = np.stack([xx, yy], -1)
-        kernel = np.exp(-.5 * np.einsum("...i,ij,...j->...", pts, inv, pts))
-        kernel = torch.as_tensor(kernel / kernel.sum(), dtype=x.dtype, device=x.device)
-        mode = ("bilinear", "nearest", "bicubic")[int(r.integers(3))]
-        sigma = r.uniform(0, 25 / 255)
-        noise = torch.randn((3, size // scale, size // scale),
-                            generator=torch.Generator().manual_seed(int(r.integers(2 ** 31)))).to(x.device)
-        image = (x[row:row + 1] + 1) / 2
-        image = F.conv2d(F.pad(image, [k // 2] * 4, mode="reflect"), kernel.expand(3, 1, k, k), groups=3)
-        extra = dict(align_corners=False) if mode != "nearest" else {}
-        image = F.interpolate(image, size=(size // scale, size // scale), mode=mode, **extra)
-        image = image + sigma * noise
-        image = F.interpolate(image, size=(size, size), mode="bicubic", align_corners=False)
-        out.append(image.clamp(0, 1) * 2 - 1)
-    return torch.cat(out)
+    """HiCD Eq. 1 on a batch in [-1, 1]; the draws for each tile are keyed by its index."""
+    return torch.cat([hicd_one(x[row:row + 1], np.random.default_rng([int(tile), scale, 2401]), scale)
+                      for row, tile in enumerate(ids)])
 
 
 def view_functions():

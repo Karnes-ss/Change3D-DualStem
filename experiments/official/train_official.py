@@ -22,6 +22,9 @@ Arms:
   change-feature CFD; no global term) from a frozen teacher trained with arm=original.
 - new_distill: A and B together, diverse_new inputs plus the distill loss (2x2 design with diverse,
   diverse_new and distill).
+- hicd_ft, hicd_ft_distill: supplementary fine-tuning pair (PLAN.md 3.5, added 2026-12-09). Both start from
+  --init (diverse step 80,000); half of the pairs get the later image degraded by HiCD Eq. 1 at 8x, the rest
+  stay clean. hicd_ft_distill adds the distill loss; nothing else differs.
 Test data is never read.
 """
 import argparse
@@ -44,15 +47,17 @@ from torch.utils.data import DataLoader, Dataset, Sampler
 
 from data.transforms import BCDTransforms
 from degradations import CHAIN, lower_resolution, random_chain, resize
+from evaluate import hicd_one
 from model.trainer import Trainer
 from model.utils import BCEDiceLoss
 from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
-ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill")
+ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill")
 CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
-DISTILL_ARMS = ("distill", "new_distill")  # B: correlation distillation from the original teacher
+DISTILL_ARMS = ("distill", "new_distill", "hicd_ft_distill")  # B: correlation distillation from the original teacher
+HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the later image degraded by HiCD Eq. 1, 8x
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
 HICD = dict(s1=1., s2=1., c=1., sfd=5., cfd=.25, max_side=32)
 TRAINING_DEGRADATION = {
@@ -63,6 +68,8 @@ TRAINING_DEGRADATION = {
     "diverse_new": "as diverse, but an earlier-date degradation moves to the later date with p=0.5",
     "distill": f"diverse inputs plus HiCD correlation distillation {HICD}",
     "new_distill": f"diverse_new inputs plus HiCD correlation distillation {HICD}",
+    "hicd_ft": "fine-tuned from --init; per pair, clean with p=0.5, else the later image by HiCD Eq. 1 at 8x",
+    "hicd_ft_distill": f"hicd_ft inputs plus HiCD correlation distillation {HICD}",
 }
 
 
@@ -121,6 +128,8 @@ class PairedTrain(Dataset):
         later = 1 if swapped else 2
         if self.arm in LATER_ARMS and degraded and slot != later and rng(self.seed, k, 13).random() < .5:
             slot = later
+        if self.arm in HICD_ARMS:
+            slot = later
         item = dict(label=label.float(), degraded=degraded, slot=slot if degraded else 0,
                     later_degraded=degraded and slot == later, index=index, swapped=swapped)
         if self.arm in DISTILL_ARMS:
@@ -132,6 +141,8 @@ class PairedTrain(Dataset):
                 side = lower_resolution(side, ratio)
             elif self.arm == "wide":
                 side = resize(side, float(rng(self.seed, k, 11).uniform(1.5, 6.)), "area")
+            elif self.arm in HICD_ARMS:
+                side = hicd_one(side, rng(self.seed, k, 17), 8)
             else:
                 side, params = random_chain(side, rng(self.seed, k, 11))
                 steps.update({name: name in params for name in steps})
@@ -219,6 +230,7 @@ def main():
     p.add_argument("--pretrained", required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--teacher", type=Path, help="step_80000.pth of an arm=original run (distill arms only)")
+    p.add_argument("--init", type=Path, help="weights to fine-tune from (hicd_ft arms only)")
     p.add_argument("--steps", type=int, default=80000)
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--lr", type=float, default=2e-4)
@@ -240,6 +252,8 @@ def main():
         p.error("steps, batch-size, eval-every and save-every must be positive")
     if (args.arm in DISTILL_ARMS) != (args.teacher is not None):
         p.error("--teacher is required for the distill arms and only for them")
+    if (args.arm in HICD_ARMS) != (args.init is not None):
+        p.error("--init is required for the hicd_ft arms and only for them")
     args.dataset, args.num_perception_frame, args.num_class = "LEVIR-CD", 1, 1
     args.in_height = args.in_width = 256
     torch.set_num_threads(args.threads)
@@ -284,6 +298,8 @@ def main():
     torch.cuda.manual_seed_all(args.seed)
     torch.backends.cudnn.benchmark = True
     model = Trainer(args).to(args.device).float()
+    if args.init is not None and not args.resume:
+        model.load_state_dict(torch.load(args.init, map_location="cpu"))
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
     teacher = None
     if args.arm in DISTILL_ARMS:
@@ -296,7 +312,7 @@ def main():
         state = torch.load(latest, map_location="cpu")
         saved = json.loads((args.output / "config.json").read_text(encoding="utf-8"))
         for key in ("arm", "steps", "batch_size", "lr", "seed", "train_pairs", "val_pairs", "file_root",
-                    "eval_every", "teacher"):
+                    "eval_every", "teacher", "init"):
             if saved.get(key) != config.get(key):
                 raise ValueError(f"Resume config mismatch for {key}: {saved.get(key)!r} != {config.get(key)!r}")
         model.load_state_dict(state["model"])

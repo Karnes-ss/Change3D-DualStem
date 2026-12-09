@@ -6,7 +6,8 @@
 #   PRETRAINED X3D_L.pyth (default weights/X3D_L.pyth)
 #   RUNS       output root (default experiments/official/runs)
 #   SEED       seed; runs get an _s<seed> suffix when set (default seed 20261126, no suffix)
-#   TEACHER    step_80000.pth of an original run (required for arms distill and new_distill)
+#   TEACHER    step_80000.pth of an original run (required for arms distill, new_distill and hicd_ft_distill)
+#   INIT       step_80000.pth of a diverse run (required for arms hicd_ft and hicd_ft_distill)
 #   WORKERS    data loader workers (default 8); PY python interpreter (default python)
 # Finished runs (result.json) are skipped, interrupted runs resume from latest.pth, and a run stops
 # after two consecutive identical failures. Run it inside tmux or with nohup.
@@ -30,11 +31,19 @@ if [[ -v SEED ]]; then
 fi
 (( $# )) || { echo "Usage: $0 ARM [ARM ...]" >&2; exit 2; }
 for arm in "$@"; do
-  teacher_args=()
+  arm_args=()
   case "$arm" in
     original|mixed|wide|diverse|diverse_new) ;;
     distill|new_distill) [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
-             teacher_args=(--teacher "$TEACHER") ;;
+             arm_args=(--teacher "$TEACHER") ;;
+    hicd_ft|hicd_ft_distill)
+      # Fine-tuning settings of the supplementary pair (PLAN.md 3.5): 10,000 steps at a tenth of the learning rate
+      [[ -f "${INIT:-}" ]] || { echo "INIT must point to a diverse step_80000.pth" >&2; exit 2; }
+      arm_args=(--init "$INIT" --steps 10000 --lr 2e-5)
+      if [[ $arm == hicd_ft_distill ]]; then
+        [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
+        arm_args+=(--teacher "$TEACHER")
+      fi ;;
     *) echo "Unknown arm: $arm" >&2; exit 2 ;;
   esac
   run="$arm$suffix"
@@ -48,7 +57,7 @@ for arm in "$@"; do
     echo "=== $run attempt $attempt $resume $(date '+%F %T')" >> "$LOG"
     mkdir -p "$RUNS" && touch "$out.log" || exit 1
     first_line=$(( $(wc -l < "$out.log") + 1 ))
-    "$PY" -u experiments/official/train_official.py --arm "$arm" "${seed_args[@]}" "${teacher_args[@]}" $resume \
+    "$PY" -u experiments/official/train_official.py --arm "$arm" "${seed_args[@]}" "${arm_args[@]}" $resume \
       --file-root "$FILE_ROOT" --pretrained "$PRETRAINED" --num-workers "$WORKERS" \
       --output "$out" >> "$out.log" 2>&1
     status=$?
