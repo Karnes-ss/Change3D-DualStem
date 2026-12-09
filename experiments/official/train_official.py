@@ -25,6 +25,10 @@ Arms:
 - hicd_ft, hicd_ft_distill: supplementary fine-tuning pair (PLAN.md 3.5, added 2026-12-09). Both start from
   --init (diverse step 80,000); half of the pairs get the later image degraded by HiCD Eq. 1 at 8x, the rest
   stay clean. hicd_ft_distill adds the distill loss; nothing else differs.
+- diverse_ft, recall_ft, dir_ft: loss study (PLAN.md 3.5, added 2026-12-10). All three fine-tune --init (diverse
+  step 80,000 of the same seed) on diverse inputs; only the Dice term changes. diverse_ft keeps BCE + Dice;
+  recall_ft weights missed changes more on every degraded pair; dir_ft weights missed changes more when the later
+  image is degraded and false alarms more when the earlier image is degraded (see direction_tversky_loss).
 Test data is never read.
 """
 import argparse
@@ -53,11 +57,16 @@ from model.utils import BCEDiceLoss
 from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
-ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill")
-CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill")
+ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
+        "diverse_ft", "recall_ft", "dir_ft")
+CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
 DISTILL_ARMS = ("distill", "new_distill", "hicd_ft_distill")  # B: correlation distillation from the original teacher
 HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the later image degraded by HiCD Eq. 1, 8x
+# Loss study, fine-tuned from --init on diverse inputs. Weights (missed change, false alarm) of the Tversky term for
+# pairs with the (later, earlier) image degraded; clean pairs keep (0.5, 0.5), where the term equals Dice.
+TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7))}
+INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
 HICD = dict(s1=1., s2=1., c=1., sfd=5., cfd=.25, max_side=32)
 TRAINING_DEGRADATION = {
@@ -70,6 +79,9 @@ TRAINING_DEGRADATION = {
     "new_distill": f"diverse_new inputs plus HiCD correlation distillation {HICD}",
     "hicd_ft": "fine-tuned from --init; per pair, clean with p=0.5, else the later image by HiCD Eq. 1 at 8x",
     "hicd_ft_distill": f"hicd_ft inputs plus HiCD correlation distillation {HICD}",
+    "diverse_ft": "fine-tuned from --init on diverse inputs with BCE + Dice",
+    "recall_ft": f"fine-tuned from --init on diverse inputs with BCE + Tversky {TVERSKY['recall_ft']}",
+    "dir_ft": f"fine-tuned from --init on diverse inputs with BCE + Tversky {TVERSKY['dir_ft']}",
 }
 
 
@@ -216,6 +228,24 @@ def distillation(student_feats, teacher_feats):
     return HICD["sfd"] * sfd + HICD["cfd"] * terms["cfd"], terms
 
 
+def direction_tversky_loss(prediction, target, later_degraded, earlier_degraded, weights):
+    """BCE + (1 - Tversky index) over the batch, with per-pair weights on missed changes and false alarms.
+
+    weights = ((missed, false alarm) for pairs whose later image is degraded, (missed, false alarm) for pairs whose
+    earlier image is degraded); clean pairs use (0.5, 0.5). With every weight at 0.5 this equals BCEDiceLoss."""
+    bce = F.binary_cross_entropy(prediction, target)
+    (later_fn, later_fp), (earlier_fn, earlier_fp) = weights
+    fn_weight = torch.full((prediction.shape[0],), .5, device=prediction.device)
+    fp_weight = fn_weight.clone()
+    fn_weight[later_degraded], fp_weight[later_degraded] = later_fn, later_fp
+    fn_weight[earlier_degraded], fp_weight[earlier_degraded] = earlier_fn, earlier_fp
+    p, y = prediction.flatten(1), target.flatten(1)
+    tp, fn, fp = (p * y).sum(1), ((1 - p) * y).sum(1), (p * (1 - y)).sum(1)
+    eps = 5e-6  # half of BCEDiceLoss's 1e-5, so equal weights reproduce its Dice term exactly
+    index = (tp.sum() + eps) / (tp.sum() + (fn_weight * fn).sum() + (fp_weight * fp).sum() + eps)
+    return bce + 1 - index
+
+
 def learning_rate(args, step):
     lr = args.lr * (1 - (step - 1) / args.steps) ** .9
     if step <= 200:
@@ -252,8 +282,8 @@ def main():
         p.error("steps, batch-size, eval-every and save-every must be positive")
     if (args.arm in DISTILL_ARMS) != (args.teacher is not None):
         p.error("--teacher is required for the distill arms and only for them")
-    if (args.arm in HICD_ARMS) != (args.init is not None):
-        p.error("--init is required for the hicd_ft arms and only for them")
+    if (args.arm in INIT_ARMS) != (args.init is not None):
+        p.error("--init is required for the fine-tuning arms and only for them")
     args.dataset, args.num_perception_frame, args.num_class = "LEVIR-CD", 1, 1
     args.in_height = args.in_width = 256
     torch.set_num_threads(args.threads)
@@ -339,7 +369,13 @@ def main():
             group["lr"] = lr
         optimizer.zero_grad(set_to_none=True)
         if teacher is None:
-            loss = BCEDiceLoss(model.update_bcd(pre, post).float(), target)
+            prediction = model.update_bcd(pre, post).float()
+            if args.arm in TVERSKY:
+                later = item["later_degraded"].to(args.device)
+                earlier = item["degraded"].to(args.device) & ~later
+                loss = direction_tversky_loss(prediction, target, later, earlier, TVERSKY[args.arm])
+            else:
+                loss = BCEDiceLoss(prediction, target)
         else:
             # Teacher first: its activations are freed before the student's graph is built, which keeps the peak
             # under 24 GB (student first ran out of memory on a 4090). The teacher has no randomness, so the

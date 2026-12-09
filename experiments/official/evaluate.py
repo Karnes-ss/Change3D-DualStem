@@ -32,10 +32,11 @@ from unseen_types import transform as unseen
 UNSEEN = ("haze", "motion_blur", "photometric")
 PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "diverse"),
          ("new_distill", "diverse_new"), ("new_distill", "distill"), ("diverse", "mixed"), ("wide", "mixed"),
-         ("diverse", "wide"), ("mixed", "original"),
+         ("diverse", "wide"), ("mixed", "original"), ("diverse", "original"),
          ("hicd_ft_distill", "hicd_ft"), ("hicd_ft", "diverse")]  # supplementary fine-tuning pair (PLAN.md 3.5)
 PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of diverse with each expert (PLAN.md 3.5)
           for expert in ("hicd_ft", "hicd_ft_distill") for alpha in ("025", "050", "075")]
+PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "recall_ft")]  # loss study (PLAN.md 3.5)
 
 
 def hicd_one(x, r, scale):
