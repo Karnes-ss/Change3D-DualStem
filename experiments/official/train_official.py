@@ -341,10 +341,13 @@ def main():
         if teacher is None:
             loss = BCEDiceLoss(model.update_bcd(pre, post).float(), target)
         else:
-            prediction, *student_feats = frames_forward(model, pre, post)
+            # Teacher first: its activations are freed before the student's graph is built, which keeps the peak
+            # under 24 GB (student first ran out of memory on a 4090). The teacher has no randomness, so the
+            # computation is unchanged.
             with torch.no_grad():
                 _, *teacher_feats = frames_forward(teacher, item["clean_pre"].to(args.device),
                                                    item["clean_post"].to(args.device))
+            prediction, *student_feats = frames_forward(model, pre, post)
             task = BCEDiceLoss(prediction.float(), target)
             extra, terms = distillation(student_feats, teacher_feats)
             if distill_scale is None:
