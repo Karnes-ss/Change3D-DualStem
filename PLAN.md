@@ -18,7 +18,7 @@ SILI（IEEE TGRS 2023）在引言中描述了这两种场景，但实验只退�
 |---|---|---|
 | ① 诊断 | 单侧退化测试：旧图退化多误报，新图退化多漏检；训练覆盖分析：见过什么才扛得住什么；特征漂移测量：退化时模型内部特征偏移多少 | C1、C2，3.5 的特征漂移 |
 | ② 针对性改进 | 每个改动对准一个诊断出的问题：A（数据侧，我们定的分配规则）对准新图退化时的漏检；B（特征侧，照搬 HiCD）对准特征漂移 | C3 |
-| ③ 验证 | 检查改动是否作用在它对准的问题上：A 是否提高了新图退化时的查全率，B 是否降低了特征漂移，F1 是否随之提升；2×2 对照、3 个种子、事先定好的判定标准 | 3.5 |
+| ③ 验证 | 检查改动是否作用在它对准的问题上：A 是否提高了新图退化时的查全率，B 是否降低了特征漂移，F1 是否随之提升；3 个种子、事先定好的判定标准（原定的 2×2 对照中 A + B 已于 12-09 停止，见 3.5 末尾） | 3.5 |
 
 英文说法：*an analysis-driven framework: diagnose how and why Change3D fails under one-sided degradation, design targeted fixes (A from our findings, B adopted from HiCD), and verify each fix against the problem it targets.*
 
