@@ -34,6 +34,8 @@ PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "di
          ("new_distill", "diverse_new"), ("new_distill", "distill"), ("diverse", "mixed"), ("wide", "mixed"),
          ("diverse", "wide"), ("mixed", "original"),
          ("hicd_ft_distill", "hicd_ft"), ("hicd_ft", "diverse")]  # supplementary fine-tuning pair (PLAN.md 3.5)
+PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of diverse with each expert (PLAN.md 3.5)
+          for expert in ("hicd_ft", "hicd_ft_distill") for alpha in ("025", "050", "075")]
 
 
 def hicd_one(x, r, scale):
