@@ -10,9 +10,11 @@ Views (one date degraded unless stated):
   deviation bound, and the shorter width of an anisotropic kernel is drawn from U(0.5, longer width).
 Every random draw is keyed by the tile index, so all runs see identical inputs. Per-tile confusion counts
 are cached per run. The summary pairs runs by seed and resamples scenes (10,000 draws, seed 1701).
---views extra evaluates, as a separate set with its own cache, clean plus non-uniform haze on either date
-(transmission varying smoothly in [0.45, 0.75]; a constant 0.6 is the haze view above), added with the
-four-cell study of PLAN.md 3.5. Runs of the radiometric-standardisation arms standardise their inputs here too.
+--views extra evaluates, as a separate set with its own cache, clean plus three brightness changes that
+per-channel standardisation cannot undo, on either date: non-uniform haze (transmission varying smoothly in
+[0.45, 0.75]; a constant 0.6 is the haze view above), a gamma tone curve (0.5) and a soft-edged shadow that halves
+the brightness of 35-65% of the tile. Added with the four-cell study of PLAN.md 3.5. Runs of the
+radiometric-standardisation arms standardise their inputs here too.
 Use --split test only once, after all runs are final.
 """
 import argparse
@@ -93,8 +95,31 @@ def haze_nu(x, ids):
     return x * t + (1 - t)
 
 
+def gamma(x, ids):
+    """Tone curve u ** 0.5 on [0, 1]: brighter mid-tones, a non-linear change per-channel standardisation cannot undo."""
+    return ((x + 1) / 2).clamp(0, 1) ** .5 * 2 - 1
+
+
+def shadow(x, ids):
+    """Cloud-shadow-like darkening: one side of a random soft-edged line (35-65% of the tile) keeps half its brightness."""
+    size = x.shape[-1]
+    grid = torch.linspace(-1, 1, size, device=x.device)
+    yy, xx = torch.meshgrid(grid, grid, indexing="ij")
+    masks = []
+    for tile in ids:
+        r = np.random.default_rng([int(tile), 7771])
+        angle, offset = r.uniform(0, 2 * np.pi), r.uniform(-.3, .3)
+        distance = (xx * np.cos(angle) + yy * np.sin(angle) - offset) * size / 2  # in pixels
+        masks.append(torch.sigmoid(distance / 8)[None, None])
+    return ((x + 1) / 2 * (1 - .5 * torch.cat(masks))) * 2 - 1
+
+
 def extra_view_functions():
-    return {"clean": None, "old_haze_nu": ("old", haze_nu), "new_haze_nu": ("new", haze_nu)}
+    views = {"clean": None}
+    for name, fn in (("haze_nu", haze_nu), ("gamma", gamma), ("shadow", shadow)):
+        for side in ("old", "new"):
+            views[f"{side}_{name}"] = (side, fn)
+    return views
 
 
 def view_functions():
@@ -164,7 +189,7 @@ def summarize(counts, configs, scenes, views, step, split):
     names = list(views)
     degraded = [i for i, v in enumerate(names) if v != "clean"]
     # Degraded views without a brightness/contrast change (four-cell study, PLAN.md 3.5)
-    other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric"))]
+    other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric", "gamma", "shadow"))]
     ids = np.unique(scenes)
     weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
 
@@ -220,7 +245,7 @@ def summarize(counts, configs, scenes, views, step, split):
             "above only one single part")
     aggregates = dict(mean_degraded="mean F1 over all non-clean views", worst_degraded="lowest F1 over non-clean views")
     if other:
-        aggregates["mean_other"] = "mean F1 over non-clean views without haze or photometric shift"
+        aggregates["mean_other"] = "mean F1 over non-clean views without a brightness or contrast change"
     return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names, aggregates=aggregates,
                 units=dict(run_metrics="fraction", f1="percent", contrasts="percentage points"),
                 bootstrap=dict(unit="scene", draws=10000, seed=1701, pairing="by seed"),
