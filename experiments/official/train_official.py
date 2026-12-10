@@ -88,6 +88,8 @@ PHOTO_ARMS = ("photo_ft",)
 # so the model starts exactly as the checkpoint it is built from. Same inputs and loss as diverse_ft.
 DUAL_ARMS = ("dual_ft",)
 DUAL_FLOOR = (0.2009, 0.1898, 0.1772)  # per-channel tile std, 25th percentile over 512 training tiles (both dates)
+# Training only: share of samples whose raw photo channels are zeroed, so the standardised path must carry them alone
+DUAL_DROP = .5
 FULL = dict(chain_p=.5, hicd_p=.25, hicd_scales=(2, 3, 4, 6, 8), photo_p=.5, contrast=(.5, 1.1), offset=(-.15, .45),
             gain=(.9, 1.1))
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
@@ -109,7 +111,8 @@ TRAINING_DEGRADATION = {
     "rs_dir_ft": f"as dir_ft, both inputs radiometrically standardised to {RS_TARGET}",
     "full_ft": f"as dir_ft, the degraded date drawn from {FULL} (diverse chain {CHAIN})",
     "photo_ft": "as diverse_ft, then with p = 0.5 a global brightness change of the degraded date (FULL ranges)",
-    "dual_ft": f"as diverse_ft, with the dual-path input stem (std floor {DUAL_FLOOR}, target {RS_TARGET})",
+    "dual_ft": f"as diverse_ft, with the dual-path input stem (std floor {DUAL_FLOOR}, target {RS_TARGET}, "
+               f"raw-path dropout {DUAL_DROP})",
 }
 
 
@@ -144,17 +147,24 @@ class DualPathStem(torch.nn.Module):
             if conv.bias is not None:
                 self.conv.bias.copy_(conv.bias)
 
-    def forward(self, x):  # B x 3 x T x H x W in [-1, 1]
+    def forward(self, x):  # B x 3 x T x H x W in [-1, 1]; frames T = (earlier, perception frame, later)
         mean, std, floor = (x.new_tensor(v).view(1, 3, 1, 1, 1) for v in (*RS_TARGET, DUAL_FLOOR))
         m, s = x.mean((-2, -1), keepdim=True), x.std((-2, -1), keepdim=True)
         z = ((x - m) / torch.maximum(s, floor) * std + mean).clamp(-1, 1)
-        return self.conv(torch.cat([x, z], 1))
+        z[:, :, 1] = 0  # the perception frame is a learned parameter, not a photo: no standardised copy
+        raw = x
+        if self.training:  # path dropout: some samples see the photos only through the standardised copy
+            drop = torch.rand(x.shape[0], device=x.device) < DUAL_DROP
+            raw = x.clone()
+            raw[drop, :, 0] = 0
+            raw[drop, :, 2] = 0
+        return self.conv(torch.cat([raw, z], 1))
 
 
 def dual_stem(model):
     """Swap the first convolution of the encoder for a DualPathStem; call before loading dual_ft weights."""
     stem = model.encoder.x3d.blocks[0].conv
-    stem.conv_t = DualPathStem(stem.conv_t).to(stem.conv_t.weight.device)
+    stem.conv_t = DualPathStem(stem.conv_t).to(stem.conv_t.weight.device).train(stem.training)
     return model
 
 
