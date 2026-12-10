@@ -58,7 +58,7 @@ from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
 ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
-        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft", "photo_ft")
+        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft", "photo_ft", "dual_ft")
 CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft", "rs_ft",
               "rs_dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
@@ -68,7 +68,7 @@ HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the la
 # pairs with the (later, earlier) image degraded; clean pairs keep (0.5, 0.5), where the term equals Dice.
 TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7)),
            "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7)), "full_ft": ((.7, .3), (.3, .7)),
-           "photo_ft": ((.5, .5), (.5, .5))}
+           "photo_ft": ((.5, .5), (.5, .5)), "dual_ft": ((.5, .5), (.5, .5))}
 INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
 # Radiometric standardisation (PLAN.md 3.5, four-cell study): each input image is rescaled per channel to the
 # average tile mean and standard deviation of the training split, so a global gain or offset of either date does not
@@ -83,6 +83,11 @@ RS_TARGET = ((-0.2013, -0.2130, -0.3288), (0.3053, 0.2924, 0.2729))
 FULL_ARMS = ("full_ft",)
 # Fair brightness check (PLAN.md 3.5): diverse inputs, then with p = 0.5 the same global change as FULL
 PHOTO_ARMS = ("photo_ft",)
+# Dual-path input stem (PLAN.md 3.5): the first convolution also sees a radiometrically standardised copy of every
+# frame, its standard deviation floored so that flat tiles are not amplified. The extra input channels start at zero,
+# so the model starts exactly as the checkpoint it is built from. Same inputs and loss as diverse_ft.
+DUAL_ARMS = ("dual_ft",)
+DUAL_FLOOR = (0.2009, 0.1898, 0.1772)  # per-channel tile std, 25th percentile over 512 training tiles (both dates)
 FULL = dict(chain_p=.5, hicd_p=.25, hicd_scales=(2, 3, 4, 6, 8), photo_p=.5, contrast=(.5, 1.1), offset=(-.15, .45),
             gain=(.9, 1.1))
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
@@ -104,6 +109,7 @@ TRAINING_DEGRADATION = {
     "rs_dir_ft": f"as dir_ft, both inputs radiometrically standardised to {RS_TARGET}",
     "full_ft": f"as dir_ft, the degraded date drawn from {FULL} (diverse chain {CHAIN})",
     "photo_ft": "as diverse_ft, then with p = 0.5 a global brightness change of the degraded date (FULL ranges)",
+    "dual_ft": f"as diverse_ft, with the dual-path input stem (std floor {DUAL_FLOOR}, target {RS_TARGET})",
 }
 
 
@@ -122,6 +128,33 @@ def standardised_inputs(model):
     """Make model.update_bcd standardise both images first; the weights and state_dict are unchanged."""
     update = model.update_bcd
     model.update_bcd = lambda pre, post: update(radiometric_standardise(pre), radiometric_standardise(post))
+    return model
+
+
+class DualPathStem(torch.nn.Module):
+    """6-channel first convolution fed [frame, floored standardised frame]; built from the 3-channel one."""
+
+    def __init__(self, conv):
+        super().__init__()
+        self.conv = torch.nn.Conv3d(6, conv.out_channels, conv.kernel_size, conv.stride, conv.padding, conv.dilation,
+                                    bias=conv.bias is not None)
+        with torch.no_grad():
+            self.conv.weight.zero_()
+            self.conv.weight[:, :3] = conv.weight
+            if conv.bias is not None:
+                self.conv.bias.copy_(conv.bias)
+
+    def forward(self, x):  # B x 3 x T x H x W in [-1, 1]
+        mean, std, floor = (x.new_tensor(v).view(1, 3, 1, 1, 1) for v in (*RS_TARGET, DUAL_FLOOR))
+        m, s = x.mean((-2, -1), keepdim=True), x.std((-2, -1), keepdim=True)
+        z = ((x - m) / torch.maximum(s, floor) * std + mean).clamp(-1, 1)
+        return self.conv(torch.cat([x, z], 1))
+
+
+def dual_stem(model):
+    """Swap the first convolution of the encoder for a DualPathStem; call before loading dual_ft weights."""
+    stem = model.encoder.x3d.blocks[0].conv
+    stem.conv_t = DualPathStem(stem.conv_t).to(stem.conv_t.weight.device)
     return model
 
 
@@ -398,7 +431,9 @@ def main():
         model.load_state_dict(torch.load(args.init, map_location="cpu"))
     if args.arm in RS_ARMS:
         standardised_inputs(model)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
+    if args.arm in DUAL_ARMS:  # after --init (3-channel weights), before the optimizer and any --resume load
+        dual_stem(model)
+    optimizer =torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
     teacher = None
     if args.arm in DISTILL_ARMS:
         teacher = Trainer(args).to(args.device).float()

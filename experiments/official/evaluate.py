@@ -46,6 +46,7 @@ PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "r
           ("rs_dir_ft", "dir_ft")]
 PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # full method (PLAN.md 3.5)
 PAIRS += [("photo_ft", "rs_ft"), ("photo_ft", "diverse_ft"), ("full_ft", "photo_ft")]  # fair brightness check
+PAIRS += [("dual_ft", "diverse_ft"), ("dual_ft", "rs_ft")]  # dual-path input stem (PLAN.md 3.5)
 
 
 def hicd_one(x, r, scale):
@@ -141,7 +142,8 @@ def view_functions():
 
 @torch.inference_mode()
 def run_counts(run, args, cfg, data, names, views, arm):
-    from train_official import RS_ARMS, standardised_inputs  # not at the top: train_official imports this module
+    # not at the top: train_official imports this module
+    from train_official import DUAL_ARMS, RS_ARMS, dual_stem, standardised_inputs
     folder = args.runs / run
     checkpoint = folder / f"step_{args.step:05d}.pth"
     cache = folder / f"eval_{args.split}_step{args.step:05d}{'_extra' if args.views == 'extra' else ''}.npz"
@@ -153,6 +155,8 @@ def run_counts(run, args, cfg, data, names, views, arm):
                 return src["counts"]
         raise ValueError(f"Cache identity mismatch: {cache}")
     model = g.Trainer(cfg).to("cuda").float()
+    if arm in DUAL_ARMS:
+        dual_stem(model)
     model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
     model.eval()
     if arm in RS_ARMS:
