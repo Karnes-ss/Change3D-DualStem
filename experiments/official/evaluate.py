@@ -117,6 +117,27 @@ def shadow(x, ids):
     return ((x + 1) / 2 * (1 - .5 * torch.cat(masks))) * 2 - 1
 
 
+def imagenetc_view_functions(names):
+    """Clean plus ImageNet-C brightness, contrast and fog at severities 1-5 on either date (imagenetc_corruptions.py);
+    fog is seeded by tile name and side."""
+    import imagenetc_corruptions as ic
+    stems = [Path(str(n)).stem for n in names]
+
+    def make(kind, severity, side):
+        def fn(x, ids):
+            u8 = ((x.permute(0, 2, 3, 1).cpu().numpy() + 1) / 2 * 255).round().clip(0, 255).astype(np.uint8)
+            out = np.stack([ic.apply(u8[j], kind, severity, stems[int(i)], side) for j, i in enumerate(ids)])
+            return torch.as_tensor(out, device=x.device).permute(0, 3, 1, 2).float() / 255 * 2 - 1
+        return fn
+
+    views = {"clean": None}
+    for kind in ic.KINDS:
+        for severity in range(1, 6):
+            for side in ("old", "new"):
+                views[f"{side}_{kind}_s{severity}"] = (side, make(kind, severity, side))
+    return views
+
+
 def extra_view_functions():
     views = {"clean": None}
     for name, fn in (("haze_nu", haze_nu), ("gamma", gamma), ("shadow", shadow)):
@@ -146,7 +167,7 @@ def run_counts(run, args, cfg, data, names, views, arm):
     from train_official import DUAL_ARMS, RS_ARMS, dual_stem, standardised_inputs
     folder = args.runs / run
     checkpoint = folder / f"step_{args.step:05d}.pth"
-    cache = folder / f"eval_{args.split}_step{args.step:05d}{'_extra' if args.views == 'extra' else ''}.npz"
+    cache = folder / f"eval_{args.split}_step{args.step:05d}{'' if args.views == 'main' else '_' + args.views}.npz"
     identity = dict(tiles=names, views=np.array(list(views)), stamp=checkpoint.stat().st_mtime_ns,
                     size=checkpoint.stat().st_size, protocol=1)
     if cache.exists() and not args.limit:
@@ -195,7 +216,8 @@ def summarize(counts, configs, scenes, views, step, split):
     names = list(views)
     degraded = [i for i, v in enumerate(names) if v != "clean"]
     # Degraded views without a brightness/contrast change (four-cell study, PLAN.md 3.5)
-    other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric", "gamma", "shadow"))]
+    other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric", "gamma", "shadow"))] \
+        if "new_area_4x" in names else []  # only for the 25 main views
     # The 16 views whose degradation type the diverse chain covers (photo_ft study, PLAN.md 3.5)
     chain = [i for i in other if not any(k in names[i] for k in ("hicd", "motion_blur"))]
     ids = np.unique(scenes)
@@ -274,10 +296,11 @@ def main():
     p.add_argument("--pretrained", help="override the X3D weights path stored in config.json")
     p.add_argument("--eval-batch-size", type=int, default=16)
     p.add_argument("--limit", type=int, default=0, help="first N tiles only, no cache (smoke tests)")
-    p.add_argument("--views", choices=("main", "extra"), default="main",
-                   help="main: the 25 pre-registered views; extra: clean and non-uniform haze")
+    p.add_argument("--views", choices=("main", "extra", "imagenetc"), default="main",
+                   help="main: the 25 pre-registered views; extra: clean and brightness changes that standardisation "
+                        "cannot undo; imagenetc: clean and ImageNet-C brightness, contrast and fog on one date")
     p.add_argument("--out", type=Path,
-                   help="summary JSON (default: experiments/official/evaluation_<split>[_extra].json)")
+                   help="summary JSON (default: experiments/official/evaluation_<split>[_<views>].json)")
     args = p.parse_args()
     runs = args.select or sorted(d.name for d in args.runs.iterdir() if (d / f"step_{args.step:05d}.pth").is_file())
     if not runs:
@@ -299,10 +322,11 @@ def main():
             setattr(data, key, getattr(data, key)[:args.limit])
     names = np.array(data.file_list)
     scenes = np.array([int(n.split("_")[1]) for n in names])
-    views = view_functions() if args.views == "main" else extra_view_functions()
+    views = dict(main=view_functions, extra=extra_view_functions)[args.views]() if args.views != "imagenetc" \
+        else imagenetc_view_functions(names)
     counts = {r: run_counts(r, args, cfg, data, names, views, configs[r]["arm"]) for r in runs}
     summary = summarize(counts, configs, scenes, views, args.step, args.split)
-    extra = "_extra" if args.views == "extra" else ""
+    extra = "" if args.views == "main" else "_" + args.views
     out = args.out or HERE / f"evaluation_{args.split}{extra}{'_smoke' if args.limit else ''}.json"
     g.write_json(out, summary)
     for b, verdict in summary["decisions"].items():

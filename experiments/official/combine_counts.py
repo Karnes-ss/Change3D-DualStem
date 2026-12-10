@@ -19,10 +19,10 @@ def main():
     p.add_argument("--select", nargs="+", required=True)
     p.add_argument("--step", type=int, default=10000)
     p.add_argument("--split", choices=("val", "test"), default="val")
-    p.add_argument("--views", choices=("main", "extra"), default="main")
+    p.add_argument("--views", choices=("main", "extra", "imagenetc"), default="main")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    suffix = "_extra" if args.views == "extra" else ""
+    suffix = "" if args.views == "main" else "_" + args.views
     counts, configs, tiles, views = {}, {}, None, None
     for run in args.select:
         with np.load(args.runs / run / f"eval_{args.split}_step{args.step:05d}{suffix}.npz") as src:
@@ -32,7 +32,8 @@ def main():
                 raise ValueError(f"{run}: cached tiles or views differ from {args.select[0]}")
             counts[run] = src["counts"]
         configs[run] = json.loads((args.runs / run / "config.json").read_text(encoding="utf-8"))
-    expected = list(ev.view_functions() if args.views == "main" else ev.extra_view_functions())
+    expected = list(dict(main=ev.view_functions, extra=ev.extra_view_functions)[args.views]()
+                    if args.views != "imagenetc" else ev.imagenetc_view_functions(tiles))
     if list(views) != expected:
         raise ValueError("Cached views differ from the current evaluate.py view list")
     scenes = np.array([int(n.split("_")[1]) for n in tiles])
