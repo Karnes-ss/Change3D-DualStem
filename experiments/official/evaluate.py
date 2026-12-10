@@ -45,6 +45,7 @@ PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "rec
 PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "rs_ft"),  # four-cell study
           ("rs_dir_ft", "dir_ft")]
 PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # full method (PLAN.md 3.5)
+PAIRS += [("photo_ft", "rs_ft"), ("photo_ft", "diverse_ft"), ("full_ft", "photo_ft")]  # fair brightness check
 
 
 def hicd_one(x, r, scale):
@@ -191,14 +192,18 @@ def summarize(counts, configs, scenes, views, step, split):
     degraded = [i for i, v in enumerate(names) if v != "clean"]
     # Degraded views without a brightness/contrast change (four-cell study, PLAN.md 3.5)
     other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric", "gamma", "shadow"))]
+    # The 16 views whose degradation type the diverse chain covers (photo_ft study, PLAN.md 3.5)
+    chain = [i for i in other if not any(k in names[i] for k in ("hicd", "motion_blur"))]
     ids = np.unique(scenes)
     weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
 
-    def with_aggregates(score):  # append mean and worst over degraded views, and the mean over the other views
+    def with_aggregates(score):  # mean and worst over degraded views, then the means over the other and chain views
         parts = [score, score[..., degraded].mean(-1, keepdims=True), score[..., degraded].min(-1, keepdims=True)]
-        return np.concatenate(parts + [score[..., other].mean(-1, keepdims=True)] if other else parts, -1)
+        parts += [score[..., group].mean(-1, keepdims=True) for group in (other, chain) if group]
+        return np.concatenate(parts, -1)
 
-    columns = names + ["mean_degraded", "worst_degraded"] + (["mean_other"] if other else [])
+    columns = names + ["mean_degraded", "worst_degraded"] + (["mean_other"] if other else []) \
+        + (["mean_chain"] if chain else [])
     point, boot, runs = {}, {}, {}
     for run, c in counts.items():
         total = c.sum(axis=0)
@@ -247,6 +252,8 @@ def summarize(counts, configs, scenes, views, step, split):
     aggregates = dict(mean_degraded="mean F1 over all non-clean views", worst_degraded="lowest F1 over non-clean views")
     if other:
         aggregates["mean_other"] = "mean F1 over non-clean views without a brightness or contrast change"
+    if chain:
+        aggregates["mean_chain"] = "mean F1 over the views whose degradation type the diverse chain covers"
     return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names, aggregates=aggregates,
                 units=dict(run_metrics="fraction", f1="percent", contrasts="percentage points"),
                 bootstrap=dict(unit="scene", draws=10000, seed=1701, pairing="by seed"),

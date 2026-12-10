@@ -58,7 +58,7 @@ from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
 ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
-        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft")
+        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft", "photo_ft")
 CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft", "rs_ft",
               "rs_dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
@@ -67,7 +67,8 @@ HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the la
 # Loss study, fine-tuned from --init on diverse inputs. Weights (missed change, false alarm) of the Tversky term for
 # pairs with the (later, earlier) image degraded; clean pairs keep (0.5, 0.5), where the term equals Dice.
 TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7)),
-           "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7)), "full_ft": ((.7, .3), (.3, .7))}
+           "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7)), "full_ft": ((.7, .3), (.3, .7)),
+           "photo_ft": ((.5, .5), (.5, .5))}
 INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
 # Radiometric standardisation (PLAN.md 3.5, four-cell study): each input image is rescaled per channel to the
 # average tile mean and standard deviation of the training split, so a global gain or offset of either date does not
@@ -80,6 +81,8 @@ RS_TARGET = ((-0.2013, -0.2130, -0.3288), (0.3053, 0.2924, 0.2729))
 # (p = 0.25) or neither, then with p = 0.5 (always after neither) a global change u -> g_c (c u + b) on [0, 1].
 # Gamma curves and spatially varying changes are left out so that they stay unseen in evaluation.
 FULL_ARMS = ("full_ft",)
+# Fair brightness check (PLAN.md 3.5): diverse inputs, then with p = 0.5 the same global change as FULL
+PHOTO_ARMS = ("photo_ft",)
 FULL = dict(chain_p=.5, hicd_p=.25, hicd_scales=(2, 3, 4, 6, 8), photo_p=.5, contrast=(.5, 1.1), offset=(-.15, .45),
             gain=(.9, 1.1))
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
@@ -100,6 +103,7 @@ TRAINING_DEGRADATION = {
     "rs_ft": f"as diverse_ft, both inputs radiometrically standardised to {RS_TARGET}",
     "rs_dir_ft": f"as dir_ft, both inputs radiometrically standardised to {RS_TARGET}",
     "full_ft": f"as dir_ft, the degraded date drawn from {FULL} (diverse chain {CHAIN})",
+    "photo_ft": "as diverse_ft, then with p = 0.5 a global brightness change of the degraded date (FULL ranges)",
 }
 
 
@@ -132,11 +136,16 @@ def full_degradation(side, seed, k):
         side = hicd_one(side, rng(seed, k, 17), int(r.choice(FULL["hicd_scales"])))
         params["hicd"] = True
     if not params or r.random() < FULL["photo_p"]:
-        c, b = r.uniform(*FULL["contrast"]), r.uniform(*FULL["offset"])
-        g = torch.tensor(r.uniform(*FULL["gain"], 3), dtype=side.dtype).view(1, 3, 1, 1)
-        side = (g * (c * (side + 1) / 2 + b)).clamp(0, 1) * 2 - 1
+        side = global_brightness(side, r)
         params["photo"] = True
     return side, params
+
+
+def global_brightness(side, r):
+    """Global change u -> g_c (c u + b) on [0, 1] with c, b, g_c drawn from FULL using the generator r."""
+    c, b = r.uniform(*FULL["contrast"]), r.uniform(*FULL["offset"])
+    g = torch.tensor(r.uniform(*FULL["gain"], 3), dtype=side.dtype).view(1, 3, 1, 1)
+    return (g * (c * (side + 1) / 2 + b)).clamp(0, 1) * 2 - 1
 
 
 class PairedTrain(Dataset):
@@ -211,6 +220,10 @@ class PairedTrain(Dataset):
             else:
                 side, params = random_chain(side, rng(self.seed, k, 11))
                 steps.update({name: name in params for name in steps})
+                if self.arm in PHOTO_ARMS:  # same chain draws as diverse, then possibly a global brightness change
+                    r = rng(self.seed, k, 19)
+                    if r.random() < FULL["photo_p"]:
+                        side = global_brightness(side, r)
             if slot == 1:
                 pre = side[0]
             else:
