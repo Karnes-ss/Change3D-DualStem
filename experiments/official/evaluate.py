@@ -10,6 +10,9 @@ Views (one date degraded unless stated):
   deviation bound, and the shorter width of an anisotropic kernel is drawn from U(0.5, longer width).
 Every random draw is keyed by the tile index, so all runs see identical inputs. Per-tile confusion counts
 are cached per run. The summary pairs runs by seed and resamples scenes (10,000 draws, seed 1701).
+--views extra evaluates, as a separate set with its own cache, clean plus non-uniform haze on either date
+(transmission varying smoothly in [0.45, 0.75]; a constant 0.6 is the haze view above), added with the
+four-cell study of PLAN.md 3.5. Runs of the radiometric-standardisation arms standardise their inputs here too.
 Use --split test only once, after all runs are final.
 """
 import argparse
@@ -37,6 +40,8 @@ PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "di
 PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of diverse with each expert (PLAN.md 3.5)
           for expert in ("hicd_ft", "hicd_ft_distill") for alpha in ("025", "050", "075")]
 PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "recall_ft")]  # loss study (PLAN.md 3.5)
+PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "rs_ft"),  # four-cell study
+          ("rs_dir_ft", "dir_ft")]
 
 
 def hicd_one(x, r, scale):
@@ -77,6 +82,21 @@ def hicd(x, ids, scale):
                       for row, tile in enumerate(ids)])
 
 
+def haze_nu(x, ids):
+    """Haze x * t + (1 - t) with a smooth per-tile transmission t in [0.45, 0.75] (bicubic 8 x 8 field)."""
+    fields = []
+    for tile in ids:
+        r = torch.Generator().manual_seed(int(tile) + 7770)
+        f = F.interpolate(torch.randn(1, 1, 8, 8, generator=r), size=x.shape[-2:], mode="bicubic", align_corners=False)
+        fields.append((f - f.min()) / (f.max() - f.min() + 1e-6))
+    t = (.45 + .3 * torch.cat(fields)).to(x.device)
+    return x * t + (1 - t)
+
+
+def extra_view_functions():
+    return {"clean": None, "old_haze_nu": ("old", haze_nu), "new_haze_nu": ("new", haze_nu)}
+
+
 def view_functions():
     views = {"clean": None}
     for view in g.VIEWS[1:]:
@@ -93,10 +113,11 @@ def view_functions():
 
 
 @torch.inference_mode()
-def run_counts(run, args, cfg, data, names, views):
+def run_counts(run, args, cfg, data, names, views, arm):
+    from train_official import RS_ARMS, standardised_inputs  # not at the top: train_official imports this module
     folder = args.runs / run
     checkpoint = folder / f"step_{args.step:05d}.pth"
-    cache = folder / f"eval_{args.split}_step{args.step:05d}.npz"
+    cache = folder / f"eval_{args.split}_step{args.step:05d}{'_extra' if args.views == 'extra' else ''}.npz"
     identity = dict(tiles=names, views=np.array(list(views)), stamp=checkpoint.stat().st_mtime_ns,
                     size=checkpoint.stat().st_size, protocol=1)
     if cache.exists() and not args.limit:
@@ -107,6 +128,8 @@ def run_counts(run, args, cfg, data, names, views):
     model = g.Trainer(cfg).to("cuda").float()
     model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
     model.eval()
+    if arm in RS_ARMS:
+        standardised_inputs(model)
     counts = np.zeros((len(names), len(views), 4), dtype=np.int64)
     for start in range(0, len(names), args.eval_batch_size):
         ids = list(range(start, min(start + args.eval_batch_size, len(names))))
@@ -140,14 +163,16 @@ def f1(cm):
 def summarize(counts, configs, scenes, views, step, split):
     names = list(views)
     degraded = [i for i, v in enumerate(names) if v != "clean"]
+    # Degraded views without a brightness/contrast change (four-cell study, PLAN.md 3.5)
+    other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric"))]
     ids = np.unique(scenes)
     weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
 
-    def with_aggregates(score):  # append mean and worst over degraded views
-        return np.concatenate([score, score[..., degraded].mean(-1, keepdims=True),
-                               score[..., degraded].min(-1, keepdims=True)], -1)
+    def with_aggregates(score):  # append mean and worst over degraded views, and the mean over the other views
+        parts = [score, score[..., degraded].mean(-1, keepdims=True), score[..., degraded].min(-1, keepdims=True)]
+        return np.concatenate(parts + [score[..., other].mean(-1, keepdims=True)] if other else parts, -1)
 
-    columns = names + ["mean_degraded", "worst_degraded"]
+    columns = names + ["mean_degraded", "worst_degraded"] + (["mean_other"] if other else [])
     point, boot, runs = {}, {}, {}
     for run, c in counts.items():
         total = c.sum(axis=0)
@@ -193,9 +218,10 @@ def summarize(counts, configs, scenes, views, step, split):
             "complementary: above both single parts" if all(above) else
             "no gain over either single part" if not any(above) else
             "above only one single part")
-    return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names,
-                aggregates=dict(mean_degraded="mean F1 over all non-clean views",
-                                worst_degraded="lowest F1 over non-clean views"),
+    aggregates = dict(mean_degraded="mean F1 over all non-clean views", worst_degraded="lowest F1 over non-clean views")
+    if other:
+        aggregates["mean_other"] = "mean F1 over non-clean views without haze or photometric shift"
+    return dict(split=split, step=step, tiles=len(scenes), scenes=len(ids), views=names, aggregates=aggregates,
                 units=dict(run_metrics="fraction", f1="percent", contrasts="percentage points"),
                 bootstrap=dict(unit="scene", draws=10000, seed=1701, pairing="by seed"),
                 runs=runs, contrasts=contrasts, decisions=decisions)
@@ -211,7 +237,10 @@ def main():
     p.add_argument("--pretrained", help="override the X3D weights path stored in config.json")
     p.add_argument("--eval-batch-size", type=int, default=16)
     p.add_argument("--limit", type=int, default=0, help="first N tiles only, no cache (smoke tests)")
-    p.add_argument("--out", type=Path, help="summary JSON (default: experiments/official/evaluation_<split>.json)")
+    p.add_argument("--views", choices=("main", "extra"), default="main",
+                   help="main: the 25 pre-registered views; extra: clean and non-uniform haze")
+    p.add_argument("--out", type=Path,
+                   help="summary JSON (default: experiments/official/evaluation_<split>[_extra].json)")
     args = p.parse_args()
     runs = args.select or sorted(d.name for d in args.runs.iterdir() if (d / f"step_{args.step:05d}.pth").is_file())
     if not runs:
@@ -233,10 +262,11 @@ def main():
             setattr(data, key, getattr(data, key)[:args.limit])
     names = np.array(data.file_list)
     scenes = np.array([int(n.split("_")[1]) for n in names])
-    views = view_functions()
-    counts = {r: run_counts(r, args, cfg, data, names, views) for r in runs}
+    views = view_functions() if args.views == "main" else extra_view_functions()
+    counts = {r: run_counts(r, args, cfg, data, names, views, configs[r]["arm"]) for r in runs}
     summary = summarize(counts, configs, scenes, views, args.step, args.split)
-    out = args.out or HERE / f"evaluation_{args.split}{'_smoke' if args.limit else ''}.json"
+    extra = "_extra" if args.views == "extra" else ""
+    out = args.out or HERE / f"evaluation_{args.split}{extra}{'_smoke' if args.limit else ''}.json"
     g.write_json(out, summary)
     for b, verdict in summary["decisions"].items():
         print(f"{b} vs diverse: {verdict['verdict']}")

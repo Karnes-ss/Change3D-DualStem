@@ -7,7 +7,8 @@
 #   RUNS       output root (default experiments/official/runs)
 #   SEED       seed; runs get an _s<seed> suffix when set (default seed 20261126, no suffix)
 #   TEACHER    step_80000.pth of an original run (required for arms distill, new_distill and hicd_ft_distill)
-#   INIT       step_80000.pth of a diverse run (required for arms hicd_ft, hicd_ft_distill, diverse_ft, recall_ft, dir_ft)
+#   INIT       step_80000.pth of a diverse run (required for arms hicd_ft, hicd_ft_distill, diverse_ft, recall_ft, dir_ft,
+#              rs_ft, rs_dir_ft)
 #   WORKERS    data loader workers (default 8); PY python interpreter (default python)
 # Finished runs (result.json) are skipped, interrupted runs resume from latest.pth, and a run stops
 # after two consecutive identical failures. Run it inside tmux or with nohup.
@@ -44,8 +45,9 @@ for arm in "$@"; do
         [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
         arm_args+=(--teacher "$TEACHER")
       fi ;;
-    diverse_ft|recall_ft|dir_ft)
-      # Loss study (PLAN.md 3.5): same fine-tuning settings as the hicd_ft pair, started from the same seed's diverse
+    diverse_ft|recall_ft|dir_ft|rs_ft|rs_dir_ft)
+      # Loss study and four-cell study (PLAN.md 3.5): same fine-tuning settings as the hicd_ft pair, started from the
+      # same seed's diverse
       [[ -f "${INIT:-}" ]] || { echo "INIT must point to a diverse step_80000.pth" >&2; exit 2; }
       arm_args=(--init "$INIT" --steps 10000 --lr 2e-5) ;;
     *) echo "Unknown arm: $arm" >&2; exit 2 ;;

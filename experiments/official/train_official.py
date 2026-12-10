@@ -58,15 +58,24 @@ from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
 ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
-        "diverse_ft", "recall_ft", "dir_ft")
-CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft")
+        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft")
+CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft", "rs_ft",
+              "rs_dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
 DISTILL_ARMS = ("distill", "new_distill", "hicd_ft_distill")  # B: correlation distillation from the original teacher
 HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the later image degraded by HiCD Eq. 1, 8x
 # Loss study, fine-tuned from --init on diverse inputs. Weights (missed change, false alarm) of the Tversky term for
 # pairs with the (later, earlier) image degraded; clean pairs keep (0.5, 0.5), where the term equals Dice.
-TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7))}
+TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7)),
+           "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7))}
 INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
+# Radiometric standardisation (PLAN.md 3.5, four-cell study): each input image is rescaled per channel to the
+# average tile mean and standard deviation of the training split, so a global gain or offset of either date does not
+# reach the network. Applied inside update_bcd, hence in training, validation and evaluation alike.
+RS_ARMS = ("rs_ft", "rs_dir_ft")
+# Per-channel (mean, std) in the [-1, 1] input range: average over both dates of 512 training tiles
+# (sorted_dataset subset, evaluation transform)
+RS_TARGET = ((-0.2013, -0.2130, -0.3288), (0.3053, 0.2924, 0.2729))
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
 HICD = dict(s1=1., s2=1., c=1., sfd=5., cfd=.25, max_side=32)
 TRAINING_DEGRADATION = {
@@ -82,11 +91,27 @@ TRAINING_DEGRADATION = {
     "diverse_ft": "fine-tuned from --init on diverse inputs with BCE + Dice",
     "recall_ft": f"fine-tuned from --init on diverse inputs with BCE + Tversky {TVERSKY['recall_ft']}",
     "dir_ft": f"fine-tuned from --init on diverse inputs with BCE + Tversky {TVERSKY['dir_ft']}",
+    "rs_ft": f"as diverse_ft, both inputs radiometrically standardised to {RS_TARGET}",
+    "rs_dir_ft": f"as dir_ft, both inputs radiometrically standardised to {RS_TARGET}",
 }
 
 
 def rng(seed, index, stream):
     return np.random.default_rng([seed, index, stream])
+
+
+def radiometric_standardise(x):
+    """Rescale each image of a batch (B x 3 x H x W, in [-1, 1]) per channel to the RS_TARGET mean and std."""
+    mean, std = (x.new_tensor(v).view(1, 3, 1, 1) for v in RS_TARGET)
+    m, s = x.mean((-2, -1), keepdim=True), x.std((-2, -1), keepdim=True) + 1e-4
+    return ((x - m) / s * std + mean).clamp(-1, 1)
+
+
+def standardised_inputs(model):
+    """Make model.update_bcd standardise both images first; the weights and state_dict are unchanged."""
+    update = model.update_bcd
+    model.update_bcd = lambda pre, post: update(radiometric_standardise(pre), radiometric_standardise(post))
+    return model
 
 
 class PairedTrain(Dataset):
@@ -330,6 +355,8 @@ def main():
     model = Trainer(args).to(args.device).float()
     if args.init is not None and not args.resume:
         model.load_state_dict(torch.load(args.init, map_location="cpu"))
+    if args.arm in RS_ARMS:
+        standardised_inputs(model)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, betas=(.9, .99), eps=1e-8, weight_decay=1e-4)
     teacher = None
     if args.arm in DISTILL_ARMS:
