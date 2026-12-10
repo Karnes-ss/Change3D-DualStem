@@ -44,6 +44,7 @@ PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of div
 PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "recall_ft")]  # loss study (PLAN.md 3.5)
 PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "rs_ft"),  # four-cell study
           ("rs_dir_ft", "dir_ft")]
+PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # full method (PLAN.md 3.5)
 
 
 def hicd_one(x, r, scale):

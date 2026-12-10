@@ -58,7 +58,7 @@ from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
 ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
-        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft")
+        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft")
 CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft", "rs_ft",
               "rs_dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
@@ -67,7 +67,7 @@ HICD_ARMS = ("hicd_ft", "hicd_ft_distill")  # fine-tuned from --init with the la
 # Loss study, fine-tuned from --init on diverse inputs. Weights (missed change, false alarm) of the Tversky term for
 # pairs with the (later, earlier) image degraded; clean pairs keep (0.5, 0.5), where the term equals Dice.
 TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3)), "dir_ft": ((.7, .3), (.3, .7)),
-           "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7))}
+           "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7)), "full_ft": ((.7, .3), (.3, .7))}
 INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
 # Radiometric standardisation (PLAN.md 3.5, four-cell study): each input image is rescaled per channel to the
 # average tile mean and standard deviation of the training split, so a global gain or offset of either date does not
@@ -76,6 +76,12 @@ RS_ARMS = ("rs_ft", "rs_dir_ft")
 # Per-channel (mean, std) in the [-1, 1] input range: average over both dates of 512 training tiles
 # (sorted_dataset subset, evaluation transform)
 RS_TARGET = ((-0.2013, -0.2130, -0.3288), (0.3053, 0.2924, 0.2729))
+# Full method (PLAN.md 3.5): the degraded date gets the diverse chain (p = 0.5), HiCD Eq. 1 at a random scale
+# (p = 0.25) or neither, then with p = 0.5 (always after neither) a global change u -> g_c (c u + b) on [0, 1].
+# Gamma curves and spatially varying changes are left out so that they stay unseen in evaluation.
+FULL_ARMS = ("full_ft",)
+FULL = dict(chain_p=.5, hicd_p=.25, hicd_scales=(2, 3, 4, 6, 8), photo_p=.5, contrast=(.5, 1.1), offset=(-.15, .45),
+            gain=(.9, 1.1))
 # HiCD default weights (Sec. IV-A); the global-correlation term L_g is not used.
 HICD = dict(s1=1., s2=1., c=1., sfd=5., cfd=.25, max_side=32)
 TRAINING_DEGRADATION = {
@@ -93,6 +99,7 @@ TRAINING_DEGRADATION = {
     "dir_ft": f"fine-tuned from --init on diverse inputs with BCE + Tversky {TVERSKY['dir_ft']}",
     "rs_ft": f"as diverse_ft, both inputs radiometrically standardised to {RS_TARGET}",
     "rs_dir_ft": f"as dir_ft, both inputs radiometrically standardised to {RS_TARGET}",
+    "full_ft": f"as dir_ft, the degraded date drawn from {FULL} (diverse chain {CHAIN})",
 }
 
 
@@ -112,6 +119,24 @@ def standardised_inputs(model):
     update = model.update_bcd
     model.update_bcd = lambda pre, post: update(radiometric_standardise(pre), radiometric_standardise(post))
     return model
+
+
+def full_degradation(side, seed, k):
+    """Degrade one date (1 x 3 x H x W, in [-1, 1]) as described at FULL; returns the image and the drawn steps."""
+    r = rng(seed, k, 19)
+    draw = r.random()
+    params = {}
+    if draw < FULL["chain_p"]:
+        side, params = random_chain(side, rng(seed, k, 11))
+    elif draw < FULL["chain_p"] + FULL["hicd_p"]:
+        side = hicd_one(side, rng(seed, k, 17), int(r.choice(FULL["hicd_scales"])))
+        params["hicd"] = True
+    if not params or r.random() < FULL["photo_p"]:
+        c, b = r.uniform(*FULL["contrast"]), r.uniform(*FULL["offset"])
+        g = torch.tensor(r.uniform(*FULL["gain"], 3), dtype=side.dtype).view(1, 3, 1, 1)
+        side = (g * (c * (side + 1) / 2 + b)).clamp(0, 1) * 2 - 1
+        params["photo"] = True
+    return side, params
 
 
 class PairedTrain(Dataset):
@@ -180,6 +205,9 @@ class PairedTrain(Dataset):
                 side = resize(side, float(rng(self.seed, k, 11).uniform(1.5, 6.)), "area")
             elif self.arm in HICD_ARMS:
                 side = hicd_one(side, rng(self.seed, k, 17), 8)
+            elif self.arm in FULL_ARMS:
+                side, params = full_degradation(side, self.seed, k)
+                steps.update({name: name in params for name in steps})
             else:
                 side, params = random_chain(side, rng(self.seed, k, 11))
                 steps.update({name: name in params for name in steps})
