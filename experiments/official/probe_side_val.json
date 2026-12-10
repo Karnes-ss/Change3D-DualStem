@@ -1,0 +1,116 @@
+{
+ "question": "can a linear classifier read the degraded side from the perception frame?",
+ "seen_types": [
+  "area_3x",
+  "bicubic_4x",
+  "blur_s2",
+  "noise_s20",
+  "jpeg_q20"
+ ],
+ "unseen_types": [
+  "haze",
+  "motion_blur",
+  "photometric"
+ ],
+ "chance": 0.5,
+ "folds": "5, grouped by scene",
+ "runs": {
+  "original": {
+   "arm": "original",
+   "seed": 20261126,
+   "feature_dim": 192,
+   "seen_accuracy": 0.9203365384615385,
+   "seen_accuracy_by_fold": [
+    0.940625,
+    0.9240384615384616,
+    0.8918269230769231,
+    0.9408653846153846,
+    0.9043269230769231
+   ],
+   "unseen_accuracy": {
+    "haze": 0.794921875,
+    "motion_blur": 0.95458984375,
+    "photometric": 0.60498046875
+   }
+  },
+  "diverse": {
+   "arm": "diverse",
+   "seed": 20261126,
+   "feature_dim": 192,
+   "seen_accuracy": 0.925,
+   "seen_accuracy_by_fold": [
+    0.9375,
+    0.9264423076923077,
+    0.9009615384615385,
+    0.9509615384615384,
+    0.9091346153846154
+   ],
+   "unseen_accuracy": {
+    "haze": 0.59619140625,
+    "motion_blur": 0.8740234375,
+    "photometric": 0.73046875
+   }
+  },
+  "dir_ft": {
+   "arm": "dir_ft",
+   "seed": 20261126,
+   "feature_dim": 192,
+   "seen_accuracy": 0.9255048076923076,
+   "seen_accuracy_by_fold": [
+    0.9453125,
+    0.9216346153846153,
+    0.8884615384615384,
+    0.9451923076923077,
+    0.926923076923077
+   ],
+   "unseen_accuracy": {
+    "haze": 0.583984375,
+    "motion_blur": 0.892578125,
+    "photometric": 0.75390625
+   }
+  },
+  "diverse_ft": {
+   "arm": "diverse_ft",
+   "seed": 20261126,
+   "feature_dim": 192,
+   "seen_accuracy": 0.9226282051282052,
+   "seen_accuracy_by_fold": [
+    0.9395833333333333,
+    0.9206730769230769,
+    0.88125,
+    0.9504807692307692,
+    0.9211538461538461
+   ],
+   "unseen_accuracy": {
+    "haze": 0.5859375,
+    "motion_blur": 0.89111328125,
+    "photometric": 0.7216796875
+   }
+  },
+  "recall_ft": {
+   "arm": "recall_ft",
+   "seed": 20261126,
+   "feature_dim": 192,
+   "seen_accuracy": 0.9248076923076922,
+   "seen_accuracy_by_fold": [
+    0.94375,
+    0.9201923076923076,
+    0.8870192307692307,
+    0.9495192307692307,
+    0.9235576923076924
+   ],
+   "unseen_accuracy": {
+    "haze": 0.58251953125,
+    "motion_blur": 0.89111328125,
+    "photometric": 0.72900390625
+   }
+  }
+ },
+ "steps": {
+  "original": 80000,
+  "diverse": 80000,
+  "dir_ft": 10000,
+  "diverse_ft": 10000,
+  "recall_ft": 10000
+ }
+}
