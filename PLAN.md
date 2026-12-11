@@ -315,6 +315,19 @@ C1 的解释假设：模型学到的规则是“新图里有建筑、旧图里�
   - 比较：`dual_ft` 与 `diverse_ft`（3 个种子，训练数据和步数相同，按种子配对）；论文原版 `original` 与 `diverse`（第 80,000 步）作参考。
   - 判定：`dual_ft` − `diverse_ft` 的 30 种平均 95% 区间完全大于 0 且 3 个种子都为正，则"双通路提升了 ImageNet-C 亮度类退化下的鲁棒性"成立；同时报告按类型、按新旧图的平均和两图清晰（种子 1 两图清晰 −0.54，已不满足上面的无代价标准，如实写）。原有 25 种条件的结果放附录，包括代价。
 - 探索性补跑（2026-12-10 22:55，用户决定）：门槛没过，仍补跑种子 20261127、20261128，用来估计这个取舍在 3 个种子上是否稳定。补跑不改写上面的门槛判定；报告中写明是门槛未过之后的探索性结果，不称"通过预登记标准"。
+- 3 个种子的结果（2026-12-11 01:50，验证集；`dual_ft` − `diverse_ft`，按种子配对，区间按场景自助法）：
+  - ImageNet-C 30 种平均：+7.64 [+6.73, +8.40]，种子 +8.75 / +11.41 / +2.75，**满足上面 ImageNet-C 的判定**。按类型：亮度 +3.76、对比度 +9.70、雾 +9.45；按哪一期：新图 +13.92 [+12.22, +15.35]（3 个种子都为正），旧图 +1.36 [+0.46, +2.36]（种子 3 为 −0.81）。
+  - 代价：两图清晰 −0.48 [−0.67, −0.35]；`mean_chain` −0.86 [−1.10, −0.68]。都超过 0.3，原 25 种条件的无代价标准不满足。25 种条件里的 24 种平均 +0.75 [+0.28, +1.15]；`--views extra` 6 种平均 +6.35 [+4.95, +7.69]。
+  - 种子间差别大（种子 3 只有 +2.75）；上面的区间只反映场景抽样，不反映种子间的差别。
+  - 参考（只有种子 1 的 `original`、`diverse`，第 80,000 步）：ImageNet-C 30 种平均 `original` 65.41、`diverse` 59.50、`diverse_ft` 3 种子平均 58.84、`dual_ft` 3 种子平均 66.48；种子 1 的 `dual_ft` − `original` 为 +2.41 [+0.86, +4.01]，种子 3 的 `dual_ft`（63.01）低于 `original`。
+  - 结果文件：`evaluation_val_imagenetc_dual.json`、`evaluation_val_imagenetc_base.json`、`evaluation_val_dual.json`、`evaluation_val_dual_extra.json`，分组平均 `evaluation_val_dual_groups.json`（`dual_groups.py`）。
+
+**从头训练的双通路 `dual`**（2026-12-11 登记，训练前写定；先只跑种子 20261126，开卡由用户决定）
+
+- 目的：`dual_ft` 是在已经练好的 diverse 上加新通路再微调 10,000 步，两图清晰低 0.48。看从一开始就带着双通路训练，这个代价会不会变小，同时与 diverse 在训练数据和步数上完全一致（都是 80,000 步）。
+- 做法：输入层与 `dual_ft` 完全相同（`DualPathStem`，标准差下限、新通道零初始化、感知帧的标准化通道置 0、原图通路 dropout 0.5）；其余与 diverse 相同：从预训练 X3D 出发，diverse 输入，BCE + Dice，80,000 步，batch 16，学习率 2e-4。
+- 对照：同种子 `diverse` 第 80,000 步；`original` 第 80,000 步作参考。评估 `--views main`、`extra`、`imagenetc`。
+- 判定（单种子，探索性）：与 `diverse` 比，ImageNet-C 30 种平均的区间完全大于 0，且两图清晰下降不超过 0.3，则"从头训练减小了双通路的代价"，再与用户商量是否补种子 2、3；两图清晰下降超过 0.3，则主结果仍用 `dual_ft`，`dual` 放附录。同时报告 `mean_chain` 和按类型、按哪一期的平均。
 
 
 ### 3.6 结果展示
@@ -352,7 +365,8 @@ C1 的解释假设：模型学到的规则是“新图里有建筑、旧图里�
 | Bridging the resolution gap: semantic-aware alignment for cross-resolution change detection | Pattern Recognition 2026 | 跨分辨率方法 |
 | BSRGAN | ICCV 2021 | 退化模型 |
 | Geirhos et al. | NeurIPS 2018 | 鲁棒性方法论 |
-| Hendrycks & Dietterich，ImageNet-C | ICLR 2019 | 鲁棒性方法论 |
+| Hendrycks & Dietterich，ImageNet-C | ICLR 2019 | 鲁棒性方法论；双通路的评估基准 |
+| Neverova et al.，ModDrop | IEEE TPAMI 2016 | 双通路训练时的通路 dropout |
 
 只发表在 arXiv 上的预印本（ChangeJEPA 等）只在相关工作中提及，不用来支撑主要结论。
 
