@@ -2,8 +2,9 @@
 
 ImageNet-C views: clean, the 30-view mean, and means by kind, by date, by kind and date, and by severity. Main views:
 clean, the 24 degraded views, the 16 chain views, the views without a brightness change, and haze plus photometric.
-Rows: original and diverse (step 80,000, seed 20261126), diverse_ft and dual_ft (step 10,000, three seeds). Contrasts
-dual_ft - diverse_ft pair by seed; the seed-1 references compare with original. Same scene bootstrap as evaluate.py.
+Rows: original and diverse (step 80,000, seed 20261126), dual trained from the start when present (step 80,000, seed
+20261126), diverse_ft and dual_ft (step 10,000, three seeds). Contrasts dual_ft - diverse_ft pair by seed; the seed-1
+references compare with original, and dual with diverse. Same scene bootstrap as evaluate.py.
 """
 import argparse
 import json
@@ -59,7 +60,8 @@ def main():
     result = {}
     for kind, suffix in (("imagenetc", "_imagenetc"), ("main", "")):
         runs = {}
-        for run, step in [("original", 80000), ("diverse", 80000)] + \
+        scratch = [("dual", 80000)] if (args.runs / "dual").is_dir() else []
+        for run, step in [("original", 80000), ("diverse", 80000)] + scratch + \
                          [(f"{a}{s}", 10000) for a in ("diverse_ft", "dual_ft") for s in SEEDS]:
             counts, views, tiles = load(args.runs, run, step, suffix)
             grp = groups(views, kind)
@@ -74,11 +76,14 @@ def main():
                                 [2.5, 97.5])
             contrast[k] = dict(by_seed=[round(x, 2) for x in d], mean=round(float(np.mean(d)), 2),
                                ci95=[round(float(x), 2) for x in lim], all_positive=bool(all(x > 0 for x in d)))
-        ref = {f"{b}_minus_original": {k: dict(delta=round(runs[b][0][k] - runs["original"][0][k], 2),
-                                               ci95=[round(float(x), 2) for x in np.percentile(
-                                                   runs[b][1][k] - runs["original"][1][k], [2.5, 97.5])])
-                                       for k in grp}
-               for b in ("diverse", "diverse_ft", "dual_ft")}
+        pairs = [(b, "original") for b in ("diverse", "diverse_ft", "dual_ft")]
+        if scratch:
+            pairs += [("dual", "original"), ("dual", "diverse")]
+        ref = {f"{b}_minus_{a}": {k: dict(delta=round(runs[b][0][k] - runs[a][0][k], 2),
+                                          ci95=[round(float(x), 2) for x in np.percentile(
+                                              runs[b][1][k] - runs[a][1][k], [2.5, 97.5])])
+                                  for k in grp}
+               for b, a in pairs}
         result[kind] = dict(table={r: {k: round(v, 2) for k, v in t.items()} for r, t in table.items()},
                             dual_ft_minus_diverse_ft=contrast, seed1_reference=ref)
     result["notes"] = dict(units="F1 percent; contrasts in percentage points",

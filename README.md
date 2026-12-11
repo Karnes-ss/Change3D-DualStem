@@ -14,7 +14,7 @@
 - 训练时混入低清图（mixed）能补回大部分。
 - 退化旧图和退化新图导致的错误类型不同：前者主要是误报，后者主要是漏检。
 - 训练时随机退化一期（diverse、wide）是已有工作（SILI、HiCD）中常见的做法，本项目把它们作为对照，重点分析错误从哪里来。
-- 方法：双通路输入层。编码器第一层同时看原图和亮度、对比度标准化后的副本，训练数据、损失和步数与对照完全相同。3 个种子上，ImageNet-C 亮度、对比度、雾 30 种条件（只加在一期上）的平均 F1 比对照高 7.64 分，回到论文原版的水平；代价是两图清晰低 0.48、缩小类条件低 0.86。见下方"最新结果"。
+- 方法：双通路输入层。编码器第一层同时看原图和亮度、对比度标准化后的副本，训练数据、损失和步数与对照完全相同。从头训练（种子 1）时，ImageNet-C 亮度、对比度、雾 30 种条件（只加在一期上）的平均 F1 比同样训练的 diverse 高 12.20 分，比论文原版高 6.28 分，两图清晰只低 0.15；在已训练好的 diverse 上微调（3 个种子）也高 7.64 分，但两图清晰低 0.48。见下方"最新结果"。
 
 ## 目录
 
@@ -44,20 +44,36 @@
 
 为什么这样改：只把输入做标准化（`rs_ft`）能修好亮度类退化，但删掉了原图里的一部分变化线索，两图清晰低 1.08。双通路两种信息都留着，让网络自己选。
 
-公平性：`dual_ft` 与对照 `diverse_ft` 的训练数据、损失和步数完全相同（同种子 diverse 第 80,000 步出发，diverse 输入，再训练 10,000 步，学习率 2e-5），只差输入层。
+公平性：两种用法都只差输入层。`dual_ft` 与对照 `diverse_ft` 的训练数据、损失和步数完全相同（同种子 diverse 第 80,000 步出发，diverse 输入，再训练 10,000 步，学习率 2e-5）；从头训练的 `dual` 与 `diverse` 完全相同（预训练 X3D 出发，diverse 输入，80,000 步，学习率 2e-4）。
 
 ### 主表
 
-亮度、对比度、雾按 ImageNet-C（Hendrycks & Dietterich, ICLR 2019）的做法，5 个强度，只加在旧图或新图上，共 30 种。①② 只有种子 1；③④ 为 3 个种子的平均。
+亮度、对比度、雾按 ImageNet-C（Hendrycks & Dietterich, ICLR 2019）的做法，5 个强度，只加在旧图或新图上，共 30 种。①②⑤ 只有种子 1；③④ 为 3 个种子的平均。
 
 | | 训练 | 两图清晰 | 缩小、模糊、噪声、JPEG 16 种平均 | ImageNet-C 30 种平均 | 亮度 | 对比度 | 雾 |
 |---|---|---|---|---|---|---|---|
 | ① 论文原版 `original` | 清晰图，80,000 步 | 92.02 | 45.55 | 65.41 | 82.76 | 58.05 | 55.42 |
 | ② `diverse` | 单侧随机退化，80,000 步 | 91.96 | 90.26 | 59.50 | 77.19 | 51.45 | 49.85 |
 | ③ `diverse_ft`（对照） | ② 再训练 10,000 步 | 92.06 | 90.27 | 58.84 | 78.12 | 50.27 | 48.13 |
-| ④ `dual_ft`（方法） | 同 ③，换双通路输入层 | 91.58 | 89.41 | **66.48** | 81.88 | 59.97 | 57.58 |
+| ④ `dual_ft`（方法，微调） | 同 ③，换双通路输入层 | 91.58 | 89.41 | 66.48 | 81.88 | 59.97 | 57.58 |
+| ⑤ `dual`（方法，从头训练） | 同 ②，换双通路输入层 | 91.81 | 90.03 | **71.69** | **88.61** | **62.83** | **63.64** |
 
-④ − ③（3 个种子，按种子配对）：
+⑤ − ②（种子 1，训练数据和步数完全相同）：
+
+| 条件 | 差（95% 区间） |
+|---|---|
+| ImageNet-C 30 种平均 | **+12.20** [+10.57, +13.81] |
+| 新图变差（15 种） | +21.59 [+18.93, +24.08] |
+| 旧图变差（15 种） | +2.80 [+1.08, +4.82] |
+| 亮度 / 对比度 / 雾 | +11.42 / +11.38 / +13.79 |
+| 两图清晰 | −0.15 [−0.36, +0.03] |
+| 缩小、模糊、噪声、JPEG 16 种 | −0.23 [−0.52, −0.00] |
+
+- 从头训练满足预登记的判定：ImageNet-C 平均的区间大于 0，两图清晰下降不超过 0.3。微调版的代价（两图清晰 −0.48、缩小类 −0.86）在从头训练时基本消失。
+- 与论文原版比：ImageNet-C +6.28 [+4.71, +8.04]，缩小类 16 种 +44.48，两图清晰 −0.21 [−0.49, +0.06]。
+- 只有一个种子。微调版 3 个种子的提升从 +2.75 到 +11.41 不等，从头训练也要补种子 2、3 才能下定论。
+
+④ − ③（微调，3 个种子，按种子配对）：
 
 | 条件 | 差（95% 区间） | 三个种子 |
 |---|---|---|
@@ -68,11 +84,10 @@
 | 两图清晰 | −0.48 [−0.67, −0.35] | −0.54 / −0.35 / −0.55 |
 | 缩小、模糊、噪声、JPEG 16 种 | −0.86 [−1.10, −0.68] | 都为负 |
 
-- 按预登记的 ImageNet-C 判定，方法有效：30 种平均的区间大于 0，3 个种子都为正。
-- 提升集中在新图变差时：那时 diverse 漏检最多，旧图变差本来就不太伤。
-- 从 ① 到 ②：单侧退化训练把缩小类条件从 45.6 提到 90.3，ImageNet-C 却掉了 5.9；④ 在相同数据下把这部分补回到原版水平（66.48 对 65.41，原版只有 1 个种子；种子 3 的 63.01 低于原版）。
-- 代价：两图清晰低 0.48，缩小类条件低 0.86，没达到预登记的"下降不超过 0.3"；种子间差别大。
-- 从头训练的版本 `dual`（80,000 步，与 ② 完全对齐）已登记，还没有运行。
+- 按预登记的 ImageNet-C 判定，微调版有效：30 种平均的区间大于 0，3 个种子都为正。
+- 提升集中在新图变差时：那时 diverse 漏检最多，旧图变差本来就不太伤。从头训练也是这样。
+- 从 ① 到 ②：单侧退化训练把缩小类条件从 45.6 提到 90.3，ImageNet-C 却掉了 5.9；④ 在相同数据下把这部分补回到原版水平（66.48 对 65.41，原版只有 1 个种子；种子 3 的 63.01 低于原版），⑤ 超过原版 6.28。
+- 微调版的代价：两图清晰低 0.48，缩小类条件低 0.86，没达到预登记的"下降不超过 0.3"；种子间差别大。
 
 评估为什么选 ImageNet-C：双通路针对两期之间整体亮度、对比度、雾一类的差异，按通行做法在方法针对的问题上用公认基准评估，再报告两图清晰。这项评估是在看到种子 1 在自有条件上的结果之后才定的，PLAN.md 中已写明。原来 25 种条件和额外 6 种条件的结果放在下面的结果文件里。
 
@@ -104,7 +119,7 @@
 - 只在测试时把两张图都做亮度标准化，diverse 的新图加雾从 31.32 回到 87.59，但两图清晰从 91.96 降到 87.59（[radiometric_check_val.json](experiments/official/radiometric_check_val.json)）。训练进去后仍低 1.08（`rs_ft`）。原因（[brightness_cue_val.json](experiments/official/brightness_cue_val.json)）：只看两期亮度差区分变化与不变的 AUC 从 0.593 降到 0.564；而且损失集中在对比度最低的四分之一图块，那里标准化放大了噪声和压缩痕迹（新图 JPEG q20：89.9 → 7.7，两图清晰：91.2 → 88.0）。双通路针对这两点：保留原图通路，并给标准差设下限。
 - 线性探针：从感知帧特征读出"哪一期变差"的准确率，original、diverse 和三组微调都在 92% 左右（[probe_side_val.json](experiments/official/probe_side_val.json)）。
 
-结果文件：双通路 [evaluation_val_imagenetc_dual.json](experiments/official/evaluation_val_imagenetc_dual.json)、[evaluation_val_imagenetc_base.json](experiments/official/evaluation_val_imagenetc_base.json)（original、diverse）、[evaluation_val_dual.json](experiments/official/evaluation_val_dual.json)（25 种条件，带 `_extra`）、分组平均 [evaluation_val_dual_groups.json](experiments/official/evaluation_val_dual_groups.json)（`dual_groups.py`）；其他尝试 [evaluation_val_full_method.json](experiments/official/evaluation_val_full_method.json)、[evaluation_val_four_cell.json](experiments/official/evaluation_val_four_cell.json)（各带 `_extra`）、[evaluation_val_base_extra.json](experiments/official/evaluation_val_base_extra.json)、[evaluation_val_B_s1.json](experiments/official/evaluation_val_B_s1.json)。两张卡上的结果用 `combine_counts.py` 从缓存的逐图块计数合并，统计方法与 `evaluate.py` 相同。
+结果文件：从头训练的双通路 [evaluation_val_dual_scratch.json](experiments/official/evaluation_val_dual_scratch.json)（带 `_extra`、`_imagenetc`）；微调的双通路 [evaluation_val_imagenetc_dual.json](experiments/official/evaluation_val_imagenetc_dual.json)、[evaluation_val_imagenetc_base.json](experiments/official/evaluation_val_imagenetc_base.json)（original、diverse）、[evaluation_val_dual.json](experiments/official/evaluation_val_dual.json)（25 种条件，带 `_extra`）、分组平均 [evaluation_val_dual_groups.json](experiments/official/evaluation_val_dual_groups.json)（`dual_groups.py`）；其他尝试 [evaluation_val_full_method.json](experiments/official/evaluation_val_full_method.json)、[evaluation_val_four_cell.json](experiments/official/evaluation_val_four_cell.json)（各带 `_extra`）、[evaluation_val_base_extra.json](experiments/official/evaluation_val_base_extra.json)、[evaluation_val_B_s1.json](experiments/official/evaluation_val_B_s1.json)。两张卡上的结果用 `combine_counts.py` 从缓存的逐图块计数合并，统计方法与 `evaluate.py` 相同。
 
 ## 12-09 进度记录
 
