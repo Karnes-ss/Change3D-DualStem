@@ -34,7 +34,7 @@ fi
 for arm in "$@"; do
   arm_args=()
   case "$arm" in
-    original|mixed|wide|diverse|diverse_new) ;;
+    original|mixed|wide|diverse|diverse_new|dual) ;;
     distill|new_distill) [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
              arm_args=(--teacher "$TEACHER") ;;
     hicd_ft|hicd_ft_distill)

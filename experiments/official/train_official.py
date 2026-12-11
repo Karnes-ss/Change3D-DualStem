@@ -58,7 +58,7 @@ from reproduce_bcd import sorted_dataset, write_json
 from train_long import CONDITIONS, VIEWS, evaluate_views
 
 ARMS = ("original", "mixed", "wide", "diverse", "diverse_new", "distill", "new_distill", "hicd_ft", "hicd_ft_distill",
-        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft", "photo_ft", "dual_ft")
+        "diverse_ft", "recall_ft", "dir_ft", "rs_ft", "rs_dir_ft", "full_ft", "photo_ft", "dual_ft", "dual")
 CHAIN_ARMS = ("diverse", "diverse_new", "distill", "new_distill", "diverse_ft", "recall_ft", "dir_ft", "rs_ft",
               "rs_dir_ft")
 LATER_ARMS = ("diverse_new", "new_distill")  # A: the later image takes 75% of the degraded dates
@@ -85,8 +85,9 @@ FULL_ARMS = ("full_ft",)
 PHOTO_ARMS = ("photo_ft",)
 # Dual-path input stem (PLAN.md 3.5): the first convolution also sees a radiometrically standardised copy of every
 # frame, its standard deviation floored so that flat tiles are not amplified. The extra input channels start at zero,
-# so the model starts exactly as the checkpoint it is built from. Same inputs and loss as diverse_ft.
-DUAL_ARMS = ("dual_ft",)
+# so the model starts exactly as the checkpoint it is built from. Same inputs and loss as diverse_ft. dual trains the
+# same stem from the pretrained X3D with the full diverse schedule (80,000 steps, lr 2e-4, BCE + Dice).
+DUAL_ARMS = ("dual_ft", "dual")
 DUAL_FLOOR = (0.2009, 0.1898, 0.1772)  # per-channel tile std, 25th percentile over 512 training tiles (both dates)
 # Training only: share of samples whose raw photo channels are zeroed, so the standardised path must carry them alone
 DUAL_DROP = .5
@@ -113,6 +114,7 @@ TRAINING_DEGRADATION = {
     "photo_ft": "as diverse_ft, then with p = 0.5 a global brightness change of the degraded date (FULL ranges)",
     "dual_ft": f"as diverse_ft, with the dual-path input stem (std floor {DUAL_FLOOR}, target {RS_TARGET}, "
                f"raw-path dropout {DUAL_DROP})",
+    "dual": "as diverse (full schedule from the pretrained X3D), with the dual_ft input stem",
 }
 
 

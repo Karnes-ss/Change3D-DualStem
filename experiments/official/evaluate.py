@@ -47,6 +47,7 @@ PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "r
 PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # full method (PLAN.md 3.5)
 PAIRS += [("photo_ft", "rs_ft"), ("photo_ft", "diverse_ft"), ("full_ft", "photo_ft")]  # fair brightness check
 PAIRS += [("dual_ft", "diverse_ft"), ("dual_ft", "rs_ft")]  # dual-path input stem (PLAN.md 3.5)
+PAIRS += [("dual", "diverse"), ("dual", "original")]  # the same stem trained from the start
 
 
 def hicd_one(x, r, scale):
