@@ -168,7 +168,8 @@ def run_counts(run, args, cfg, data, names, views, arm):
     from train_official import DUAL_ARMS, RS_ARMS, dual_stem, standardised_inputs
     folder = args.runs / run
     checkpoint = folder / f"step_{args.step:05d}.pth"
-    cache = folder / f"eval_{args.split}_step{args.step:05d}{'' if args.views == 'main' else '_' + args.views}.npz"
+    cache = folder / (f"eval_{args.split}_step{args.step:05d}{'' if args.views == 'main' else '_' + args.views}"
+                      f"{'_tts' if args.test_time_std else ''}.npz")
     identity = dict(tiles=names, views=np.array(list(views)), stamp=checkpoint.stat().st_mtime_ns,
                     size=checkpoint.stat().st_size, protocol=1)
     if cache.exists() and not args.limit:
@@ -181,7 +182,7 @@ def run_counts(run, args, cfg, data, names, views, arm):
         dual_stem(model)
     model.load_state_dict(torch.load(checkpoint, map_location="cpu"))
     model.eval()
-    if arm in RS_ARMS:
+    if arm in RS_ARMS or args.test_time_std:
         standardised_inputs(model)
     counts = np.zeros((len(names), len(views), 4), dtype=np.int64)
     for start in range(0, len(names), args.eval_batch_size):
@@ -300,6 +301,9 @@ def main():
     p.add_argument("--views", choices=("main", "extra", "imagenetc"), default="main",
                    help="main: the 25 pre-registered views; extra: clean and brightness changes that standardisation "
                         "cannot undo; imagenetc: clean and ImageNet-C brightness, contrast and fog on one date")
+    p.add_argument("--test-time-std", action="store_true",
+                   help="standardise both images at test time (radiometric normalisation baseline, PLAN.md 3.5); runs "
+                        "are reported as <arm>_tts and cached separately")
     p.add_argument("--out", type=Path,
                    help="summary JSON (default: experiments/official/evaluation_<split>[_<views>].json)")
     args = p.parse_args()
@@ -307,6 +311,10 @@ def main():
     if not runs:
         p.error(f"No run with step_{args.step:05d}.pth under {args.runs}")
     configs = {r: json.loads((args.runs / r / "config.json").read_text(encoding="utf-8")) for r in runs}
+    if args.test_time_std:
+        if any(c["arm"] in ("rs_ft", "rs_dir_ft") for c in configs.values()):
+            p.error("--test-time-std is for runs trained without standardisation")
+        configs = {r: dict(c, arm=c["arm"] + "_tts") for r, c in configs.items()}
     base = dict(configs[runs[0]])
     for cfg in configs.values():
         if cfg["file_root"] != base["file_root"]:
@@ -325,9 +333,9 @@ def main():
     scenes = np.array([int(n.split("_")[1]) for n in names])
     views = dict(main=view_functions, extra=extra_view_functions)[args.views]() if args.views != "imagenetc" \
         else imagenetc_view_functions(names)
-    counts = {r: run_counts(r, args, cfg, data, names, views, configs[r]["arm"]) for r in runs}
+    counts = {r: run_counts(r, args, cfg, data, names, views, configs[r]["arm"].removesuffix("_tts")) for r in runs}
     summary = summarize(counts, configs, scenes, views, args.step, args.split)
-    extra = "" if args.views == "main" else "_" + args.views
+    extra = ("" if args.views == "main" else "_" + args.views) + ("_tts" if args.test_time_std else "")
     out = args.out or HERE / f"evaluation_{args.split}{extra}{'_smoke' if args.limit else ''}.json"
     g.write_json(out, summary)
     for b, verdict in summary["decisions"].items():
