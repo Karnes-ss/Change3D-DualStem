@@ -3,8 +3,9 @@
 ImageNet-C views: clean, the 30-view mean, and means by kind, by date, by kind and date, and by severity. Main views:
 clean, the 24 degraded views, the 16 chain views, the views without a brightness change, and haze plus photometric.
 Rows: original and diverse (step 80,000, seed 20261126), dual trained from the start when present (step 80,000, seed
-20261126), diverse_ft and dual_ft (step 10,000, three seeds). Contrasts dual_ft - diverse_ft pair by seed; the seed-1
-references compare with original, and dual with diverse. Same scene bootstrap as evaluate.py.
+20261126, plus seeds 20261127 and 20261128 with the same seeds of diverse when present), diverse_ft and dual_ft
+(step 10,000, three seeds). Contrasts dual_ft - diverse_ft and dual - diverse pair by seed; the seed-1 references
+compare with original, and dual with diverse. Same scene bootstrap as evaluate.py.
 """
 import argparse
 import json
@@ -61,21 +62,28 @@ def main():
     for kind, suffix in (("imagenetc", "_imagenetc"), ("main", "")):
         runs = {}
         scratch = [("dual", 80000)] if (args.runs / "dual").is_dir() else []
-        for run, step in [("original", 80000), ("diverse", 80000)] + scratch + \
+        # dual seeds 2 and 3 with the same seeds of diverse, when present
+        more = [(f"{a}{s}", 80000) for a in ("diverse", "dual") for s in SEEDS[1:]] \
+            if all((args.runs / f"dual{s}").is_dir() for s in SEEDS[1:]) else []
+        for run, step in [("original", 80000), ("diverse", 80000)] + scratch + more + \
                          [(f"{a}{s}", 10000) for a in ("diverse_ft", "dual_ft") for s in SEEDS]:
             counts, views, tiles = load(args.runs, run, step, suffix)
             grp = groups(views, kind)
             runs[run] = scores(counts, tiles, grp)
         table = {run: p for run, (p, _) in runs.items()}
-        for a in ("diverse_ft", "dual_ft"):
+        three = [("diverse_ft", "dual_ft")] + ([("diverse", "dual")] if more else [])
+        for a in sum(three, ()):
             table[f"{a}_mean3"] = {k: float(np.mean([runs[f"{a}{s}"][0][k] for s in SEEDS])) for k in grp}
-        contrast = {}
-        for k in grp:
-            d = [runs[f"dual_ft{s}"][0][k] - runs[f"diverse_ft{s}"][0][k] for s in SEEDS]
-            lim = np.percentile(np.mean([runs[f"dual_ft{s}"][1][k] - runs[f"diverse_ft{s}"][1][k] for s in SEEDS], 0),
-                                [2.5, 97.5])
-            contrast[k] = dict(by_seed=[round(x, 2) for x in d], mean=round(float(np.mean(d)), 2),
-                               ci95=[round(float(x), 2) for x in lim], all_positive=bool(all(x > 0 for x in d)))
+        contrasts = {}
+        for a, b in three:
+            contrast = {}
+            for k in grp:
+                d = [runs[f"{b}{s}"][0][k] - runs[f"{a}{s}"][0][k] for s in SEEDS]
+                lim = np.percentile(np.mean([runs[f"{b}{s}"][1][k] - runs[f"{a}{s}"][1][k] for s in SEEDS], 0),
+                                    [2.5, 97.5])
+                contrast[k] = dict(by_seed=[round(x, 2) for x in d], mean=round(float(np.mean(d)), 2),
+                                   ci95=[round(float(x), 2) for x in lim], all_positive=bool(all(x > 0 for x in d)))
+            contrasts[f"{b}_minus_{a}"] = contrast
         pairs = [(b, "original") for b in ("diverse", "diverse_ft", "dual_ft")]
         if scratch:
             pairs += [("dual", "original"), ("dual", "diverse")]
@@ -85,7 +93,7 @@ def main():
                                   for k in grp}
                for b, a in pairs}
         result[kind] = dict(table={r: {k: round(v, 2) for k, v in t.items()} for r, t in table.items()},
-                            dual_ft_minus_diverse_ft=contrast, seed1_reference=ref)
+                            **contrasts, seed1_reference=ref)
     result["notes"] = dict(units="F1 percent; contrasts in percentage points",
                            bootstrap=dict(unit="scene", draws=10000, seed=1701, pairing="by seed"))
     args.out.write_text(json.dumps(result, indent=1), encoding="utf-8")
