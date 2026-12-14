@@ -66,8 +66,15 @@ python experiments/official/feature_drift.py --runs $RUNS --file-root $FILE_ROOT
 **测试集只在全部运行定稿后评估一次**：
 
 ```bash
-python experiments/official/evaluate.py --runs $RUNS --split test --file-root $FILE_ROOT --pretrained $PRETRAINED
+SEL="original diverse diverse_s20261127 diverse_s20261128 dual dual_s20261127 dual_s20261128"
+for V in main extra imagenetc; do
+  python experiments/official/evaluate.py --runs $RUNS --select $SEL --step 80000 --split test --views $V \
+    --file-root $FILE_ROOT --pretrained $PRETRAINED --out $RUNS/eval_test_$V.json
+done
+python experiments/official/dual_groups.py --runs $RUNS --split test --out evaluation_test_dual_groups.json
 ```
+
+2026-12-14 已按上面的命令评估过一次，结果见仓库根目录 README 的"测试集结果"。
 
 ## 检查要点
 

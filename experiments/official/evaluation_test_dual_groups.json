@@ -1,0 +1,1064 @@
+{
+ "imagenetc": {
+  "table": {
+   "original": {
+    "clean": 91.65,
+    "all30": 66.15,
+    "brightness": 82.75,
+    "old_brightness": 87.56,
+    "new_brightness": 77.94,
+    "contrast": 58.97,
+    "old_contrast": 80.49,
+    "new_contrast": 37.45,
+    "fog": 56.72,
+    "old_fog": 83.9,
+    "new_fog": 29.54,
+    "old": 83.98,
+    "new": 48.31,
+    "sev1": 83.42,
+    "sev2": 76.62,
+    "sev3": 66.08,
+    "sev4": 55.89,
+    "sev5": 48.72
+   },
+   "diverse": {
+    "clean": 91.7,
+    "all30": 60.3,
+    "brightness": 77.63,
+    "old_brightness": 89.47,
+    "new_brightness": 65.8,
+    "contrast": 51.61,
+    "old_contrast": 79.55,
+    "new_contrast": 23.67,
+    "fog": 51.65,
+    "old_fog": 84.63,
+    "new_fog": 18.67,
+    "old": 84.55,
+    "new": 36.05,
+    "sev1": 80.78,
+    "sev2": 67.72,
+    "sev3": 56.76,
+    "sev4": 50.78,
+    "sev5": 45.46
+   },
+   "dual": {
+    "clean": 91.47,
+    "all30": 72.25,
+    "brightness": 88.28,
+    "old_brightness": 89.76,
+    "new_brightness": 86.8,
+    "contrast": 63.34,
+    "old_contrast": 83.3,
+    "new_contrast": 43.39,
+    "fog": 65.11,
+    "old_fog": 86.37,
+    "new_fog": 43.86,
+    "old": 86.47,
+    "new": 58.02,
+    "sev1": 88.4,
+    "sev2": 84.94,
+    "sev3": 71.7,
+    "sev4": 61.65,
+    "sev5": 54.54
+   },
+   "diverse_s20261127": {
+    "clean": 91.64,
+    "all30": 58.49,
+    "brightness": 78.62,
+    "old_brightness": 89.22,
+    "new_brightness": 68.02,
+    "contrast": 48.74,
+    "old_contrast": 79.44,
+    "new_contrast": 18.04,
+    "fog": 48.11,
+    "old_fog": 84.39,
+    "new_fog": 11.83,
+    "old": 84.35,
+    "new": 32.63,
+    "sev1": 76.29,
+    "sev2": 62.86,
+    "sev3": 56.53,
+    "sev4": 51.05,
+    "sev5": 45.73
+   },
+   "diverse_s20261128": {
+    "clean": 91.7,
+    "all30": 60.79,
+    "brightness": 78.15,
+    "old_brightness": 89.86,
+    "new_brightness": 66.45,
+    "contrast": 52.62,
+    "old_contrast": 80.19,
+    "new_contrast": 25.04,
+    "fog": 51.59,
+    "old_fog": 85.16,
+    "new_fog": 18.01,
+    "old": 85.07,
+    "new": 36.5,
+    "sev1": 80.02,
+    "sev2": 68.31,
+    "sev3": 57.65,
+    "sev4": 51.48,
+    "sev5": 46.47
+   },
+   "dual_s20261127": {
+    "clean": 91.55,
+    "all30": 71.16,
+    "brightness": 88.88,
+    "old_brightness": 90.15,
+    "new_brightness": 87.62,
+    "contrast": 62.27,
+    "old_contrast": 82.98,
+    "new_contrast": 41.55,
+    "fog": 62.33,
+    "old_fog": 85.91,
+    "new_fog": 38.74,
+    "old": 86.35,
+    "new": 55.97,
+    "sev1": 88.2,
+    "sev2": 84.06,
+    "sev3": 68.33,
+    "sev4": 60.26,
+    "sev5": 54.95
+   },
+   "dual_s20261128": {
+    "clean": 91.57,
+    "all30": 73.83,
+    "brightness": 89.96,
+    "old_brightness": 91.14,
+    "new_brightness": 88.79,
+    "contrast": 65.01,
+    "old_contrast": 83.67,
+    "new_contrast": 46.36,
+    "fog": 66.51,
+    "old_fog": 86.95,
+    "new_fog": 46.07,
+    "old": 87.25,
+    "new": 60.4,
+    "sev1": 89.17,
+    "sev2": 86.34,
+    "sev3": 74.73,
+    "sev4": 62.91,
+    "sev5": 55.99
+   },
+   "diverse_mean3": {
+    "clean": 91.68,
+    "all30": 59.86,
+    "brightness": 78.13,
+    "old_brightness": 89.51,
+    "new_brightness": 66.76,
+    "contrast": 50.99,
+    "old_contrast": 79.73,
+    "new_contrast": 22.25,
+    "fog": 50.45,
+    "old_fog": 84.73,
+    "new_fog": 16.17,
+    "old": 84.66,
+    "new": 35.06,
+    "sev1": 79.03,
+    "sev2": 66.29,
+    "sev3": 56.98,
+    "sev4": 51.1,
+    "sev5": 45.89
+   },
+   "dual_mean3": {
+    "clean": 91.53,
+    "all30": 72.41,
+    "brightness": 89.04,
+    "old_brightness": 90.35,
+    "new_brightness": 87.74,
+    "contrast": 63.54,
+    "old_contrast": 83.32,
+    "new_contrast": 43.77,
+    "fog": 64.65,
+    "old_fog": 86.41,
+    "new_fog": 42.89,
+    "old": 86.69,
+    "new": 58.13,
+    "sev1": 88.59,
+    "sev2": 85.11,
+    "sev3": 71.59,
+    "sev4": 61.6,
+    "sev5": 55.16
+   }
+  },
+  "dual_minus_diverse": {
+   "clean": {
+    "by_seed": [
+     -0.23,
+     -0.09,
+     -0.12
+    ],
+    "mean": -0.14,
+    "ci95": [
+     -0.3,
+     -0.01
+    ],
+    "all_positive": false
+   },
+   "all30": {
+    "by_seed": [
+     11.95,
+     12.67,
+     13.04
+    ],
+    "mean": 12.55,
+    "ci95": [
+     11.69,
+     13.36
+    ],
+    "all_positive": true
+   },
+   "brightness": {
+    "by_seed": [
+     10.65,
+     10.27,
+     11.81
+    ],
+    "mean": 10.91,
+    "ci95": [
+     9.67,
+     12.18
+    ],
+    "all_positive": true
+   },
+   "old_brightness": {
+    "by_seed": [
+     0.29,
+     0.94,
+     1.29
+    ],
+    "mean": 0.84,
+    "ci95": [
+     -0.0,
+     1.76
+    ],
+    "all_positive": true
+   },
+   "new_brightness": {
+    "by_seed": [
+     21.01,
+     19.59,
+     22.34
+    ],
+    "mean": 20.98,
+    "ci95": [
+     18.78,
+     23.25
+    ],
+    "all_positive": true
+   },
+   "contrast": {
+    "by_seed": [
+     11.73,
+     13.53,
+     12.4
+    ],
+    "mean": 12.55,
+    "ci95": [
+     11.44,
+     13.73
+    ],
+    "all_positive": true
+   },
+   "old_contrast": {
+    "by_seed": [
+     3.76,
+     3.55,
+     3.48
+    ],
+    "mean": 3.59,
+    "ci95": [
+     2.65,
+     4.68
+    ],
+    "all_positive": true
+   },
+   "new_contrast": {
+    "by_seed": [
+     19.71,
+     23.51,
+     21.32
+    ],
+    "mean": 21.51,
+    "ci95": [
+     19.39,
+     23.77
+    ],
+    "all_positive": true
+   },
+   "fog": {
+    "by_seed": [
+     13.46,
+     14.22,
+     14.92
+    ],
+    "mean": 14.2,
+    "ci95": [
+     12.85,
+     15.42
+    ],
+    "all_positive": true
+   },
+   "old_fog": {
+    "by_seed": [
+     1.73,
+     1.53,
+     1.79
+    ],
+    "mean": 1.68,
+    "ci95": [
+     1.03,
+     2.42
+    ],
+    "all_positive": true
+   },
+   "new_fog": {
+    "by_seed": [
+     25.19,
+     26.91,
+     28.06
+    ],
+    "mean": 26.72,
+    "ci95": [
+     24.06,
+     29.15
+    ],
+    "all_positive": true
+   },
+   "old": {
+    "by_seed": [
+     1.93,
+     2.0,
+     2.18
+    ],
+    "mean": 2.04,
+    "ci95": [
+     1.39,
+     2.78
+    ],
+    "all_positive": true
+   },
+   "new": {
+    "by_seed": [
+     21.97,
+     23.34,
+     23.9
+    ],
+    "mean": 23.07,
+    "ci95": [
+     21.47,
+     24.59
+    ],
+    "all_positive": true
+   },
+   "sev1": {
+    "by_seed": [
+     7.62,
+     11.91,
+     9.15
+    ],
+    "mean": 9.56,
+    "ci95": [
+     8.63,
+     10.54
+    ],
+    "all_positive": true
+   },
+   "sev2": {
+    "by_seed": [
+     17.22,
+     21.2,
+     18.04
+    ],
+    "mean": 18.82,
+    "ci95": [
+     17.49,
+     20.16
+    ],
+    "all_positive": true
+   },
+   "sev3": {
+    "by_seed": [
+     14.94,
+     11.8,
+     17.09
+    ],
+    "mean": 14.61,
+    "ci95": [
+     13.18,
+     16.02
+    ],
+    "all_positive": true
+   },
+   "sev4": {
+    "by_seed": [
+     10.87,
+     9.21,
+     11.43
+    ],
+    "mean": 10.5,
+    "ci95": [
+     9.37,
+     11.6
+    ],
+    "all_positive": true
+   },
+   "sev5": {
+    "by_seed": [
+     9.09,
+     9.22,
+     9.52
+    ],
+    "mean": 9.27,
+    "ci95": [
+     8.21,
+     10.27
+    ],
+    "all_positive": true
+   }
+  },
+  "seed1_reference": {
+   "diverse_minus_original": {
+    "clean": {
+     "delta": 0.05,
+     "ci95": [
+      -0.15,
+      0.28
+     ]
+    },
+    "all30": {
+     "delta": -5.85,
+     "ci95": [
+      -6.59,
+      -5.02
+     ]
+    },
+    "brightness": {
+     "delta": -5.12,
+     "ci95": [
+      -6.21,
+      -4.06
+     ]
+    },
+    "old_brightness": {
+     "delta": 1.91,
+     "ci95": [
+      1.18,
+      2.71
+     ]
+    },
+    "new_brightness": {
+     "delta": -12.14,
+     "ci95": [
+      -14.08,
+      -10.3
+     ]
+    },
+    "contrast": {
+     "delta": -7.36,
+     "ci95": [
+      -8.2,
+      -6.5
+     ]
+    },
+    "old_contrast": {
+     "delta": -0.94,
+     "ci95": [
+      -1.72,
+      -0.15
+     ]
+    },
+    "new_contrast": {
+     "delta": -13.78,
+     "ci95": [
+      -15.56,
+      -12.01
+     ]
+    },
+    "fog": {
+     "delta": -5.07,
+     "ci95": [
+      -6.26,
+      -3.77
+     ]
+    },
+    "old_fog": {
+     "delta": 0.73,
+     "ci95": [
+      -0.16,
+      1.6
+     ]
+    },
+    "new_fog": {
+     "delta": -10.87,
+     "ci95": [
+      -13.0,
+      -8.6
+     ]
+    },
+    "old": {
+     "delta": 0.57,
+     "ci95": [
+      0.09,
+      1.11
+     ]
+    },
+    "new": {
+     "delta": -12.26,
+     "ci95": [
+      -13.66,
+      -10.77
+     ]
+    },
+    "sev1": {
+     "delta": -2.64,
+     "ci95": [
+      -3.52,
+      -1.8
+     ]
+    },
+    "sev2": {
+     "delta": -8.9,
+     "ci95": [
+      -10.28,
+      -7.49
+     ]
+    },
+    "sev3": {
+     "delta": -9.33,
+     "ci95": [
+      -10.42,
+      -8.15
+     ]
+    },
+    "sev4": {
+     "delta": -5.1,
+     "ci95": [
+      -6.2,
+      -4.02
+     ]
+    },
+    "sev5": {
+     "delta": -3.27,
+     "ci95": [
+      -4.19,
+      -2.26
+     ]
+    }
+   },
+   "dual_minus_original": {
+    "clean": {
+     "delta": -0.17,
+     "ci95": [
+      -0.37,
+      0.02
+     ]
+    },
+    "all30": {
+     "delta": 6.1,
+     "ci95": [
+      5.19,
+      7.02
+     ]
+    },
+    "brightness": {
+     "delta": 5.53,
+     "ci95": [
+      4.42,
+      6.6
+     ]
+    },
+    "old_brightness": {
+     "delta": 2.19,
+     "ci95": [
+      0.61,
+      3.72
+     ]
+    },
+    "new_brightness": {
+     "delta": 8.87,
+     "ci95": [
+      7.69,
+      10.03
+     ]
+    },
+    "contrast": {
+     "delta": 4.37,
+     "ci95": [
+      3.22,
+      5.57
+     ]
+    },
+    "old_contrast": {
+     "delta": 2.82,
+     "ci95": [
+      1.82,
+      3.9
+     ]
+    },
+    "new_contrast": {
+     "delta": 5.93,
+     "ci95": [
+      3.91,
+      7.89
+     ]
+    },
+    "fog": {
+     "delta": 8.4,
+     "ci95": [
+      7.02,
+      9.78
+     ]
+    },
+    "old_fog": {
+     "delta": 2.47,
+     "ci95": [
+      1.42,
+      3.62
+     ]
+    },
+    "new_fog": {
+     "delta": 14.32,
+     "ci95": [
+      11.66,
+      16.9
+     ]
+    },
+    "old": {
+     "delta": 2.49,
+     "ci95": [
+      1.54,
+      3.51
+     ]
+    },
+    "new": {
+     "delta": 9.71,
+     "ci95": [
+      8.22,
+      11.13
+     ]
+    },
+    "sev1": {
+     "delta": 4.98,
+     "ci95": [
+      4.39,
+      5.64
+     ]
+    },
+    "sev2": {
+     "delta": 8.32,
+     "ci95": [
+      7.29,
+      9.41
+     ]
+    },
+    "sev3": {
+     "delta": 5.61,
+     "ci95": [
+      3.99,
+      7.27
+     ]
+    },
+    "sev4": {
+     "delta": 5.76,
+     "ci95": [
+      4.56,
+      6.93
+     ]
+    },
+    "sev5": {
+     "delta": 5.82,
+     "ci95": [
+      4.7,
+      6.93
+     ]
+    }
+   },
+   "dual_minus_diverse": {
+    "clean": {
+     "delta": -0.23,
+     "ci95": [
+      -0.46,
+      -0.03
+     ]
+    },
+    "all30": {
+     "delta": 11.95,
+     "ci95": [
+      10.81,
+      12.98
+     ]
+    },
+    "brightness": {
+     "delta": 10.65,
+     "ci95": [
+      9.09,
+      12.13
+     ]
+    },
+    "old_brightness": {
+     "delta": 0.29,
+     "ci95": [
+      -1.22,
+      1.56
+     ]
+    },
+    "new_brightness": {
+     "delta": 21.01,
+     "ci95": [
+      18.67,
+      23.43
+     ]
+    },
+    "contrast": {
+     "delta": 11.73,
+     "ci95": [
+      10.48,
+      13.0
+     ]
+    },
+    "old_contrast": {
+     "delta": 3.76,
+     "ci95": [
+      2.47,
+      5.08
+     ]
+    },
+    "new_contrast": {
+     "delta": 19.71,
+     "ci95": [
+      17.42,
+      22.1
+     ]
+    },
+    "fog": {
+     "delta": 13.46,
+     "ci95": [
+      11.94,
+      14.81
+     ]
+    },
+    "old_fog": {
+     "delta": 1.73,
+     "ci95": [
+      1.04,
+      2.52
+     ]
+    },
+    "new_fog": {
+     "delta": 25.19,
+     "ci95": [
+      22.26,
+      27.82
+     ]
+    },
+    "old": {
+     "delta": 1.93,
+     "ci95": [
+      1.02,
+      2.82
+     ]
+    },
+    "new": {
+     "delta": 21.97,
+     "ci95": [
+      20.1,
+      23.67
+     ]
+    },
+    "sev1": {
+     "delta": 7.62,
+     "ci95": [
+      6.75,
+      8.54
+     ]
+    },
+    "sev2": {
+     "delta": 17.22,
+     "ci95": [
+      15.5,
+      18.98
+     ]
+    },
+    "sev3": {
+     "delta": 14.94,
+     "ci95": [
+      13.13,
+      16.65
+     ]
+    },
+    "sev4": {
+     "delta": 10.87,
+     "ci95": [
+      9.38,
+      12.24
+     ]
+    },
+    "sev5": {
+     "delta": 9.09,
+     "ci95": [
+      7.54,
+      10.41
+     ]
+    }
+   }
+  }
+ },
+ "main": {
+  "table": {
+   "original": {
+    "clean": 91.65,
+    "all24": 48.32,
+    "chain16": 45.09,
+    "other": 42.52,
+    "haze_photo4": 77.31
+   },
+   "diverse": {
+    "clean": 91.7,
+    "all24": 81.91,
+    "chain16": 89.66,
+    "other": 83.89,
+    "haze_photo4": 72.05
+   },
+   "dual": {
+    "clean": 91.47,
+    "all24": 84.49,
+    "chain16": 89.32,
+    "other": 83.3,
+    "haze_photo4": 90.48
+   },
+   "diverse_s20261127": {
+    "clean": 91.64,
+    "all24": 81.97,
+    "chain16": 89.51,
+    "other": 83.7,
+    "haze_photo4": 73.31
+   },
+   "diverse_s20261128": {
+    "clean": 91.7,
+    "all24": 81.47,
+    "chain16": 89.64,
+    "other": 83.91,
+    "haze_photo4": 69.29
+   },
+   "dual_s20261127": {
+    "clean": 91.55,
+    "all24": 84.79,
+    "chain16": 89.48,
+    "other": 83.62,
+    "haze_photo4": 90.66
+   },
+   "dual_s20261128": {
+    "clean": 91.57,
+    "all24": 84.7,
+    "chain16": 89.52,
+    "other": 83.46,
+    "haze_photo4": 90.87
+   },
+   "diverse_mean3": {
+    "clean": 91.68,
+    "all24": 81.78,
+    "chain16": 89.6,
+    "other": 83.83,
+    "haze_photo4": 71.55
+   },
+   "dual_mean3": {
+    "clean": 91.53,
+    "all24": 84.66,
+    "chain16": 89.44,
+    "other": 83.46,
+    "haze_photo4": 90.67
+   }
+  },
+  "dual_minus_diverse": {
+   "clean": {
+    "by_seed": [
+     -0.23,
+     -0.09,
+     -0.12
+    ],
+    "mean": -0.14,
+    "ci95": [
+     -0.3,
+     -0.01
+    ],
+    "all_positive": false
+   },
+   "all24": {
+    "by_seed": [
+     2.58,
+     2.83,
+     3.22
+    ],
+    "mean": 2.88,
+    "ci95": [
+     2.47,
+     3.28
+    ],
+    "all_positive": true
+   },
+   "chain16": {
+    "by_seed": [
+     -0.33,
+     -0.02,
+     -0.11
+    ],
+    "mean": -0.16,
+    "ci95": [
+     -0.35,
+     0.03
+    ],
+    "all_positive": false
+   },
+   "other": {
+    "by_seed": [
+     -0.59,
+     -0.08,
+     -0.45
+    ],
+    "mean": -0.37,
+    "ci95": [
+     -0.63,
+     -0.13
+    ],
+    "all_positive": false
+   },
+   "haze_photo4": {
+    "by_seed": [
+     18.43,
+     17.34,
+     21.58
+    ],
+    "mean": 19.12,
+    "ci95": [
+     17.49,
+     20.86
+    ],
+    "all_positive": true
+   }
+  },
+  "seed1_reference": {
+   "diverse_minus_original": {
+    "clean": {
+     "delta": 0.05,
+     "ci95": [
+      -0.15,
+      0.28
+     ]
+    },
+    "all24": {
+     "delta": 33.6,
+     "ci95": [
+      32.57,
+      34.6
+     ]
+    },
+    "chain16": {
+     "delta": 44.57,
+     "ci95": [
+      43.11,
+      45.95
+     ]
+    },
+    "other": {
+     "delta": 41.37,
+     "ci95": [
+      40.06,
+      42.61
+     ]
+    },
+    "haze_photo4": {
+     "delta": -5.27,
+     "ci95": [
+      -6.67,
+      -3.94
+     ]
+    }
+   },
+   "dual_minus_original": {
+    "clean": {
+     "delta": -0.17,
+     "ci95": [
+      -0.37,
+      0.02
+     ]
+    },
+    "all24": {
+     "delta": 36.18,
+     "ci95": [
+      35.03,
+      37.31
+     ]
+    },
+    "chain16": {
+     "delta": 44.24,
+     "ci95": [
+      42.77,
+      45.66
+     ]
+    },
+    "other": {
+     "delta": 40.78,
+     "ci95": [
+      39.45,
+      42.06
+     ]
+    },
+    "haze_photo4": {
+     "delta": 13.16,
+     "ci95": [
+      12.09,
+      14.31
+     ]
+    }
+   },
+   "dual_minus_diverse": {
+    "clean": {
+     "delta": -0.23,
+     "ci95": [
+      -0.46,
+      -0.03
+     ]
+    },
+    "all24": {
+     "delta": 2.58,
+     "ci95": [
+      2.1,
+      3.06
+     ]
+    },
+    "chain16": {
+     "delta": -0.33,
+     "ci95": [
+      -0.59,
+      -0.1
+     ]
+    },
+    "other": {
+     "delta": -0.59,
+     "ci95": [
+      -0.93,
+      -0.28
+     ]
+    },
+    "haze_photo4": {
+     "delta": 18.43,
+     "ci95": [
+      16.72,
+      20.25
+     ]
+    }
+   }
+  }
+ },
+ "notes": {
+  "units": "F1 percent; contrasts in percentage points",
+  "bootstrap": {
+   "unit": "scene",
+   "draws": 10000,
+   "seed": 1701,
+   "pairing": "by seed"
+  }
+ }
+}

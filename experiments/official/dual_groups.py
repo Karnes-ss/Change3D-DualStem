@@ -4,8 +4,9 @@ ImageNet-C views: clean, the 30-view mean, and means by kind, by date, by kind a
 clean, the 24 degraded views, the 16 chain views, the views without a brightness change, and haze plus photometric.
 Rows: original and diverse (step 80,000, seed 20261126), dual trained from the start when present (step 80,000, seed
 20261126, plus seeds 20261127 and 20261128 with the same seeds of diverse when present), diverse_ft and dual_ft
-(step 10,000, three seeds). Contrasts dual_ft - diverse_ft and dual - diverse pair by seed; the seed-1 references
-compare with original, and dual with diverse. Same scene bootstrap as evaluate.py.
+(step 10,000, three seeds) when present. Contrasts dual_ft - diverse_ft and dual - diverse pair by seed; the seed-1
+references compare with original, and dual with diverse. Same scene bootstrap as evaluate.py. --split test reads the
+caches of the one-time test evaluation.
 """
 import argparse
 import json
@@ -18,8 +19,8 @@ import evaluate as ev
 SEEDS = ("", "_s20261127", "_s20261128")
 
 
-def load(runs, run, step, suffix):
-    with np.load(runs / run / f"eval_val_step{step:05d}{suffix}.npz") as src:
+def load(runs, run, step, suffix, split):
+    with np.load(runs / run / f"eval_{split}_step{step:05d}{suffix}.npz") as src:
         return src["counts"], [str(v) for v in src["views"]], [str(t) for t in src["tiles"]]
 
 
@@ -57,6 +58,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--runs", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--split", default="val", choices=("val", "test"))
     args = p.parse_args()
     result = {}
     for kind, suffix in (("imagenetc", "_imagenetc"), ("main", "")):
@@ -65,13 +67,14 @@ def main():
         # dual seeds 2 and 3 with the same seeds of diverse, when present
         more = [(f"{a}{s}", 80000) for a in ("diverse", "dual") for s in SEEDS[1:]] \
             if all((args.runs / f"dual{s}").is_dir() for s in SEEDS[1:]) else []
-        for run, step in [("original", 80000), ("diverse", 80000)] + scratch + more + \
-                         [(f"{a}{s}", 10000) for a in ("diverse_ft", "dual_ft") for s in SEEDS]:
-            counts, views, tiles = load(args.runs, run, step, suffix)
+        ft = [(f"{a}{s}", 10000) for a in ("diverse_ft", "dual_ft") for s in SEEDS] \
+            if (args.runs / "dual_ft").is_dir() else []
+        for run, step in [("original", 80000), ("diverse", 80000)] + scratch + more + ft:
+            counts, views, tiles = load(args.runs, run, step, suffix, args.split)
             grp = groups(views, kind)
             runs[run] = scores(counts, tiles, grp)
         table = {run: p for run, (p, _) in runs.items()}
-        three = [("diverse_ft", "dual_ft")] + ([("diverse", "dual")] if more else [])
+        three = ([("diverse_ft", "dual_ft")] if ft else []) + ([("diverse", "dual")] if more else [])
         for a in sum(three, ()):
             table[f"{a}_mean3"] = {k: float(np.mean([runs[f"{a}{s}"][0][k] for s in SEEDS])) for k in grp}
         contrasts = {}
@@ -84,7 +87,7 @@ def main():
                 contrast[k] = dict(by_seed=[round(x, 2) for x in d], mean=round(float(np.mean(d)), 2),
                                    ci95=[round(float(x), 2) for x in lim], all_positive=bool(all(x > 0 for x in d)))
             contrasts[f"{b}_minus_{a}"] = contrast
-        pairs = [(b, "original") for b in ("diverse", "diverse_ft", "dual_ft")]
+        pairs = [(b, "original") for b in ("diverse",) + (("diverse_ft", "dual_ft") if ft else ())]
         if scratch:
             pairs += [("dual", "original"), ("dual", "diverse")]
         ref = {f"{b}_minus_{a}": {k: dict(delta=round(runs[b][0][k] - runs[a][0][k], 2),
