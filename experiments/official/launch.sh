@@ -38,7 +38,7 @@ for arm in "$@"; do
     distill|new_distill) [[ -f "${TEACHER:-}" ]] || { echo "TEACHER must point to an original step_80000.pth" >&2; exit 2; }
              arm_args=(--teacher "$TEACHER") ;;
     hicd_ft|hicd_ft_distill)
-      # Fine-tuning settings of the supplementary pair (PLAN.md 3.5): 10,000 steps at a tenth of the learning rate
+      # Fine-tuning: 10,000 steps at a tenth of the learning rate
       [[ -f "${INIT:-}" ]] || { echo "INIT must point to a diverse step_80000.pth" >&2; exit 2; }
       arm_args=(--init "$INIT" --steps 10000 --lr 2e-5)
       if [[ $arm == hicd_ft_distill ]]; then
@@ -46,8 +46,7 @@ for arm in "$@"; do
         arm_args+=(--teacher "$TEACHER")
       fi ;;
     diverse_ft|recall_ft|dir_ft|rs_ft|rs_dir_ft|full_ft|photo_ft|dual_ft)
-      # Loss study and four-cell study (PLAN.md 3.5): same fine-tuning settings as the hicd_ft pair, started from the
-      # same seed's diverse
+      # Continued training: same settings, started from the diverse run of the same seed
       [[ -f "${INIT:-}" ]] || { echo "INIT must point to a diverse step_80000.pth" >&2; exit 2; }
       arm_args=(--init "$INIT" --steps 10000 --lr 2e-5) ;;
     *) echo "Unknown arm: $arm" >&2; exit 2 ;;

@@ -1,4 +1,4 @@
-"""Weight interpolation between a generalist run and an expert fine-tuned from it (PLAN.md 3.5, WiSE-FT style).
+"""Weight interpolation between a generalist run and an expert fine-tuned from it (WiSE-FT style).
 
 theta(alpha) = (1 - alpha) * theta_base + alpha * theta_expert, parameter by parameter. Floating-point tensors
 (weights and BN running statistics) are interpolated; integer buffers such as num_batches_tracked keep the base

@@ -5,9 +5,10 @@ exp/
 *.pyth
 *.pth.tar
 
-# Local weights, generated reports and course materials (not for the public repo)
+# Local weights, generated reports and course materials
 weights/
 outputs/
+report/
 docs/course/
 docs/papers/
 

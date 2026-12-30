@@ -1,35 +1,14 @@
-"""Change3D on LEVIR-CD with the official training schedule and one-sided degraded inputs.
+"""Train Change3D on LEVIR-CD with one-sided degraded inputs.
 
-Schedule follows scripts/train_BCD.py: batch 16, 80,000 steps, Adam (0.9, 0.99, wd 1e-4), lr 2e-4,
-poly decay (0.9) with a 200-step warm-up, official augmentations. Differences from the official
-script (see PLAN.md 3.4):
-- every random choice of a training sample (epoch order, crop, flips, date exchange, degradation
-  plan and parameters) is drawn from generators keyed by (seed, global sample index), so all arms
-  with the same seed see identical tiles, augmentations and degraded dates, independent of the
-  number of loader workers;
-- the date exchange is drawn by this script (same 50% rule as BCDTransforms.random_exchange) so the
-  later-captured image can be identified for diverse_new;
-- the reported model is the step-80,000 weights; the best validation step is only logged.
+The schedule follows scripts/train_BCD.py: batch 16, 80,000 steps, Adam (0.9, 0.99, wd 1e-4), lr 2e-4, poly decay (0.9)
+with a 200-step warm-up, and the same augmentations. Two things differ:
+- every random choice of a training sample (order, crop, flips, date exchange, degradation) is drawn from generators
+  keyed by (seed, sample index), so arms with the same seed see the same tiles and the same degraded images;
+- the reported model is the one at the last step; the best validation step is only logged.
 
-Arms:
-- original: clean pairs.
-- mixed: half of the pairs get one date area-downsampled 2x or 4x.
-- wide: same pairs and dates as mixed; area downsampling by a factor drawn from U(1.5, 6).
-- diverse: same pairs and dates; random blur/resize/noise/JPEG chain (degradations.CHAIN).
-- diverse_new: as diverse, but a planned earlier-date degradation moves to the later date with
-  probability 0.5, so the later image takes 75% of the degraded dates.
-- distill: diverse inputs plus HiCD correlation distillation (self L_s1/L_s2, cross L_c and
-  change-feature CFD; no global term) from a frozen teacher trained with arm=original.
-- new_distill: A and B together, diverse_new inputs plus the distill loss (2x2 design with diverse,
-  diverse_new and distill).
-- hicd_ft, hicd_ft_distill: supplementary fine-tuning pair (PLAN.md 3.5, added 2026-12-09). Both start from
-  --init (diverse step 80,000); half of the pairs get the later image degraded by HiCD Eq. 1 at 8x, the rest
-  stay clean. hicd_ft_distill adds the distill loss; nothing else differs.
-- diverse_ft, recall_ft, dir_ft: loss study (PLAN.md 3.5, added 2026-12-10). All three fine-tune --init (diverse
-  step 80,000 of the same seed) on diverse inputs; only the Dice term changes. diverse_ft keeps BCE + Dice;
-  recall_ft weights missed changes more on every degraded pair; dir_ft weights missed changes more when the later
-  image is degraded and false alarms more when the earlier image is degraded (see direction_tversky_loss).
-Test data is never read.
+Main arms: original (clean pairs), diverse (one image of half of the pairs randomly degraded) and dual (DualStem with
+the data, loss and steps of diverse). TRAINING_DEGRADATION describes every arm; README.md in this folder lists the names
+used in the report. Test data is never read.
 """
 import argparse
 import json
@@ -70,23 +49,20 @@ TVERSKY = {"diverse_ft": ((.5, .5), (.5, .5)), "recall_ft": ((.7, .3), (.7, .3))
            "rs_ft": ((.5, .5), (.5, .5)), "rs_dir_ft": ((.7, .3), (.3, .7)), "full_ft": ((.7, .3), (.3, .7)),
            "photo_ft": ((.5, .5), (.5, .5)), "dual_ft": ((.5, .5), (.5, .5))}
 INIT_ARMS = HICD_ARMS + tuple(TVERSKY)  # need --init
-# Radiometric standardisation (PLAN.md 3.5, four-cell study): each input image is rescaled per channel to the
-# average tile mean and standard deviation of the training split, so a global gain or offset of either date does not
-# reach the network. Applied inside update_bcd, hence in training, validation and evaluation alike.
+# Standardised images only: each input image is rescaled per channel to the average tile mean and standard deviation of
+# the training split. Applied inside update_bcd, hence in training, validation and evaluation alike.
 RS_ARMS = ("rs_ft", "rs_dir_ft")
 # Per-channel (mean, std) in the [-1, 1] input range: average over both dates of 512 training tiles
 # (sorted_dataset subset, evaluation transform)
 RS_TARGET = ((-0.2013, -0.2130, -0.3288), (0.3053, 0.2924, 0.2729))
-# Full method (PLAN.md 3.5): the degraded date gets the diverse chain (p = 0.5), HiCD Eq. 1 at a random scale
+# Wider training degradation: the degraded date gets the diverse chain (p = 0.5), HiCD Eq. 1 at a random scale
 # (p = 0.25) or neither, then with p = 0.5 (always after neither) a global change u -> g_c (c u + b) on [0, 1].
 # Gamma curves and spatially varying changes are left out so that they stay unseen in evaluation.
 FULL_ARMS = ("full_ft",)
-# Fair brightness check (PLAN.md 3.5): diverse inputs, then with p = 0.5 the same global change as FULL
+# Brightness augmentation: diverse inputs, then with p = 0.5 the same global change as FULL
 PHOTO_ARMS = ("photo_ft",)
-# Dual-path input stem (PLAN.md 3.5): the first convolution also sees a radiometrically standardised copy of every
-# frame, its standard deviation floored so that flat tiles are not amplified. The extra input channels start at zero,
-# so the model starts exactly as the checkpoint it is built from. Same inputs and loss as diverse_ft. dual trains the
-# same stem from the pretrained X3D with the full diverse schedule (80,000 steps, lr 2e-4, BCE + Dice).
+# DualStem: the first convolution also sees a standardised copy of both images. dual is the full training of the report,
+# dual_ft the continued training from a diverse checkpoint.
 DUAL_ARMS = ("dual_ft", "dual")
 DUAL_FLOOR = (0.2009, 0.1898, 0.1772)  # per-channel tile std, 25th percentile over 512 training tiles (both dates)
 # Training only: share of samples whose raw photo channels are zeroed, so the standardised path must carry them alone
@@ -137,7 +113,10 @@ def standardised_inputs(model):
 
 
 class DualPathStem(torch.nn.Module):
-    """6-channel first convolution fed [frame, floored standardised frame]; built from the 3-channel one."""
+    """DualStem: a 6-channel first convolution on [raw frame, standardised frame], built from the 3-channel one.
+
+    The three new input channels start at zero, so the model starts exactly as the one it is built from. The standard
+    deviation has a lower bound (DUAL_FLOOR), so noise and compression artifacts in low-contrast tiles are not amplified."""
 
     def __init__(self, conv):
         super().__init__()

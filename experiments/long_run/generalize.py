@@ -174,7 +174,7 @@ def summarize(counts, configs, scenes, step, views=VIEWS):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--file-root", type=Path, default=Path("D:/CodexData/Change3D/LEVIR-CD-256"))
+    p.add_argument("--file-root", type=Path, required=True)
     p.add_argument("--pretrained", default=str(ROOT / "weights" / "X3D_L.pyth"))
     p.add_argument("--step", type=int, default=20000)
     p.add_argument("--eval-batch-size", type=int, default=8)

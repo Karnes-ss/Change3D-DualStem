@@ -1,82 +1,104 @@
-% References used in this project (research plan, method and report).
-% PDFs are kept locally in docs/papers/ and are not committed: publisher PDFs
-% (e.g. IEEE) may not be redistributed. Fields marked "TODO" still need checking
-% against the publisher page before the final report.
+% References of the report. Volumes, pages and author lists were checked against Crossref, arXiv and OpenAlex
+% records; page numbers of IEEE conference papers follow IEEE Xplore.
 
 % ---- Base model, backbone and dataset ----
 
 @inproceedings{zhu2025change3d,
-  title     = {Change3D: Revisiting Change Detection and Captioning from a Video Modeling Perspective},
+  title     = {{Change3D}: Revisiting Change Detection and Captioning from a Video Modeling Perspective},
   author    = {Zhu, Duowang and Huang, Xiaohu and Huang, Haiyan and Zhou, Hao and Shao, Zhenfeng},
   booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {24011--24022},
   year      = {2025},
+  doi       = {10.1109/CVPR52734.2025.02236},
   eprint    = {2503.18803},
   archivePrefix = {arXiv}
 }
 
 @inproceedings{feichtenhofer2020x3d,
-  title     = {X3D: Expanding Architectures for Efficient Video Recognition},
+  title     = {{X3D}: Expanding Architectures for Efficient Video Recognition},
   author    = {Feichtenhofer, Christoph},
   booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
-  year      = {2020}
+  pages     = {200--210},
+  year      = {2020},
+  doi       = {10.1109/CVPR42600.2020.00028}
 }
 
+% MDPI uses article numbers: printed as "Art. no. 1662".
 @article{chen2020levircd,
   title   = {A Spatial-Temporal Attention-Based Method and a New Dataset for Remote Sensing Image Change Detection},
   author  = {Chen, Hao and Shi, Zhenwei},
   journal = {Remote Sensing},
   volume  = {12},
   number  = {10},
-  pages   = {1662},
-  year    = {2020}
+  note    = {Art. no. 1662},
+  year    = {2020},
+  doi     = {10.3390/rs12101662}
 }
 
 % ---- Cross-resolution and quality-varied change detection ----
 
-% SILI. TODO: volume / article number of the TGRS version.
+% SILI.
 @article{chen2023sili,
   title   = {Continuous Cross-Resolution Remote Sensing Image Change Detection},
   author  = {Chen, Hao and Zhang, Haotian and Chen, Keyan and Zhou, Chenyao and Chen, Song and Zou, Zhengxia and Shi, Zhenwei},
   journal = {IEEE Transactions on Geoscience and Remote Sensing},
+  volume  = {61},
+  pages   = {1--20},
   year    = {2023},
+  doi     = {10.1109/TGRS.2023.3325829},
   eprint  = {2305.14722},
   archivePrefix = {arXiv}
 }
 
-% HiCD. Source of method B (correlation distillation). The project README lists
-% it as TGRS 2024. TODO: confirm journal volume / DOI.
+% HiCD. Source of method B (correlation distillation). The published title
+% starts with "HiCD:"; the arXiv version does not.
 @article{pang2024hicd,
-  title   = {Change Detection in Quality-Varied Images via Hierarchical Correlation Distillation},
+  title   = {{HiCD}: Change Detection in Quality-Varied Images via Hierarchical Correlation Distillation},
   author  = {Pang, Chao and Weng, Xingxing and Wu, Jiang and Wang, Qiang and Xia, Gui-Song},
   journal = {IEEE Transactions on Geoscience and Remote Sensing},
+  volume  = {62},
+  pages   = {1--16},
   year    = {2024},
+  doi     = {10.1109/TGRS.2024.3367778},
   eprint  = {2401.10752},
   archivePrefix = {arXiv}
 }
 
-% FWISN. Checked against the full text (docs/papers/FWISN_TGRS2025.pdf).
+% FWISN. Checked against the full text (docs/papers/FWISN_TGRS2025.pdf);
+% article number 4414514.
 @article{ning2025fwisn,
   title   = {Cross-Resolution Change Detection in Remote Sensing via Unequal Relationships From a Frequency Perspective},
   author  = {Ning, Lichen and Zhou, Qing and Wang, Qi and Gao, Junyu and Li, Xuelong},
   journal = {IEEE Transactions on Geoscience and Remote Sensing},
   volume  = {63},
-  pages   = {4414514},
+  pages   = {1--14},
   year    = {2025},
   doi     = {10.1109/TGRS.2025.3590023}
 }
 
-% RDENet. TODO: volume / article number / DOI.
+@misc{wijenayake2026changejepa,
+  title        = {{ChangeJEPA}: Predict Before You Compare for Remote Sensing Change Detection},
+  author       = {Wijenayake, Buddhi and Jayasundara, Dhananjaya and Patel, Vishal M.},
+  howpublished = {arXiv:2611.05570},
+  year         = {2026},
+  eprint       = {2611.05570},
+  archivePrefix = {arXiv}
+}
+
+% RDENet.
 @article{wang2025rdenet,
   title   = {Resolution-Difference Embedded Network for Cross-Resolution Remote Sensing Image Change Detection},
   author  = {Wang, Guoqing and Chen, He and Qiao, Tingting and Wang, Jue and Liu, Wenchao},
   journal = {IEEE Transactions on Geoscience and Remote Sensing},
-  year    = {2025}
+  volume  = {63},
+  pages   = {1--21},
+  year    = {2025},
+  doi     = {10.1109/TGRS.2025.3600397}
 }
 
-% TODO: full first names of the authors.
 @article{liu2026resarbitrary,
   title   = {Towards Resolution-Arbitrary Remote Sensing Change Detection with Spatial-Frequency Dual Domain Learning},
-  author  = {Liu, Y. and He, Q. and Li, J. and Liu, X. and Fiorio, P. R. and Nakai, {\'E}. S. and Yang, B.},
+  author  = {Liu, Yaoting and He, Qiuhua and Li, Jianlong and Liu, Xinxin and Fiorio, Peterson Ricardo and Nakai, {\'E}rica Silva and Yang, Bin},
   journal = {ISPRS Journal of Photogrammetry and Remote Sensing},
   volume  = {231},
   pages   = {137--150},
@@ -84,31 +106,34 @@
   doi     = {10.1016/j.isprsjprs.2025.10.023}
 }
 
-% Conference version. A journal version appeared in Pattern Recognition (2026),
-% "Bridging the resolution gap: Semantic-aware alignment for cross-resolution
-% change detection". TODO: its authors / volume.
 @inproceedings{zhang2024semalign,
   title     = {Semantic-Aware Alignment Network for Cross-Resolution Change Detection},
   author    = {Zhang, Yijun and Xiong, Fengchao and Lu, Jianfeng and Ye, Minchao and Zhou, Jun and Qian, Yuntao},
-  booktitle = {IEEE International Geoscience and Remote Sensing Symposium (IGARSS)},
+  booktitle = {Proceedings of the IEEE International Geoscience and Remote Sensing Symposium (IGARSS)},
   pages     = {8594--8598},
-  year      = {2024}
+  year      = {2024},
+  doi       = {10.1109/IGARSS53475.2024.10640493}
+}
+
+@misc{wang2026fafcd,
+  title        = {{FAF-CD}: Frequency-Aware Fusion for Change Detection under Imperfect Multimodal Remote Sensing},
+  author       = {Wang, Yufan and Makrogiannis, Sokratis and Kambhamettu, Chandra},
+  howpublished = {arXiv:2606.03114},
+  year         = {2026},
+  eprint       = {2606.03114},
+  archivePrefix = {arXiv}
 }
 
 % ---- Degradation model, robustness and distillation ----
 
-@inproceedings{zhang2021bsrgan,
-  title     = {Designing a Practical Degradation Model for Deep Blind Image Super-Resolution},
-  author    = {Zhang, Kai and Liang, Jingyun and Van Gool, Luc and Timofte, Radu},
-  booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
-  year      = {2021}
-}
-
-@inproceedings{geirhos2018generalisation,
-  title     = {Generalisation in Humans and Deep Neural Networks},
-  author    = {Geirhos, Robert and Temme, Carlos R. Medina and Rauber, Jonas and Sch{\"u}tt, Heiko H. and Bethge, Matthias and Wichmann, Felix A.},
+@inproceedings{yin2019fourier,
+  title     = {A {Fourier} Perspective on Model Robustness in Computer Vision},
+  author    = {Yin, Dong and Gontijo Lopes, Raphael and Shlens, Jonathon and Cubuk, Ekin D. and Gilmer, Justin},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
-  year      = {2018}
+  volume    = {32},
+  year      = {2019},
+  eprint    = {1906.08988},
+  archivePrefix = {arXiv}
 }
 
 @inproceedings{hendrycks2019benchmarking,
@@ -118,12 +143,45 @@
   year      = {2019}
 }
 
-@misc{hinton2015distilling,
-  title  = {Distilling the Knowledge in a Neural Network},
-  author = {Hinton, Geoffrey and Vinyals, Oriol and Dean, Jeff},
-  year   = {2015},
-  eprint = {1503.02531},
-  archivePrefix = {arXiv}
+@inproceedings{geirhos2018generalisation,
+  title     = {Generalisation in Humans and Deep Neural Networks},
+  author    = {Geirhos, Robert and {Medina Temme}, Carlos R. and Rauber, Jonas and Sch{\"u}tt, Heiko H. and Bethge, Matthias and Wichmann, Felix A.},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {31},
+  year      = {2018}
+}
+
+@inproceedings{zhang2021bsrgan,
+  title     = {Designing a Practical Degradation Model for Deep Blind Image Super-Resolution},
+  author    = {Zhang, Kai and Liang, Jingyun and Van Gool, Luc and Timofte, Radu},
+  booktitle = {Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
+  pages     = {4771--4780},
+  year      = {2021},
+  doi       = {10.1109/ICCV48922.2021.00475}
+}
+
+% Used in the research plan only; not cited in the report.
+% ---- Radiometric normalization and multi-input networks ----
+
+@article{canty2004radiometric,
+  title   = {Automatic Radiometric Normalization of Multitemporal Satellite Imagery},
+  author  = {Canty, Morton J. and Nielsen, Allan A. and Schmidt, Michael},
+  journal = {Remote Sensing of Environment},
+  volume  = {91},
+  number  = {3--4},
+  pages   = {441--451},
+  year    = {2004},
+  doi     = {10.1016/j.rse.2003.10.024}
+}
+
+@article{girard2019joint,
+  title   = {Joint Segmentation and Classification of Retinal Arteries/Veins from Fundus Images},
+  author  = {Girard, Fantin and Kavalec, Conrad and Cheriet, Farida},
+  journal = {Artificial Intelligence in Medicine},
+  volume  = {94},
+  pages   = {96--109},
+  year    = {2019},
+  doi     = {10.1016/j.artmed.2019.02.004}
 }
 
 @article{neverova2016moddrop,
@@ -133,5 +191,6 @@
   volume  = {38},
   number  = {8},
   pages   = {1692--1706},
-  year    = {2016}
+  year    = {2016},
+  doi     = {10.1109/TPAMI.2015.2461544}
 }

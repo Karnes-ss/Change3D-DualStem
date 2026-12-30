@@ -1,4 +1,4 @@
-"""Does Change3D's perception frame record which image was degraded? (analysis for the loss study, PLAN.md 3.5)
+"""Does Change3D's perception frame record which image was degraded?
 
 For each run, degrade either the earlier or the later image of every validation pair, take the perception-frame
 features of each encoder stage (spatially averaged), and fit a linear classifier that predicts the degraded side

@@ -1,21 +1,14 @@
-"""Evaluate official-schedule runs on every pre-registered condition of PLAN.md 3.5.
+"""Evaluate trained runs with one image degraded and compare runs of the same seed.
 
-Views (one date degraded unless stated):
-- the 14 views of experiments/long_run/generalize.py (clean, area 3x/4x/8x, bicubic 4x, blur, JPEG, noise);
-- the 6 unseen views of experiments/long_run/unseen_types.py (haze, motion blur, photometric shift);
-- SILI protocol: later image bicubic-downsampled 5x/6x/8x (4x is already in the list);
-- HiCD protocol (its Eq. 1): later image blurred by an isotropic or anisotropic Gaussian kernel, downsampled
-  4x or 8x with a random interpolation, plus white Gaussian noise, then bicubic-upsampled back. Parameter
-  ranges follow HiCD Sec. IV-A. Two readings are ours: the noise level 25/255 is used as the standard
-  deviation bound, and the shorter width of an anisotropic kernel is drawn from U(0.5, longer width).
-Every random draw is keyed by the tile index, so all runs see identical inputs. Per-tile confusion counts
-are cached per run. The summary pairs runs by seed and resamples scenes (10,000 draws, seed 1701).
---views extra evaluates, as a separate set with its own cache, clean plus three brightness changes that
-per-channel standardisation cannot undo, on either date: non-uniform haze (transmission varying smoothly in
-[0.45, 0.75]; a constant 0.6 is the haze view above), a gamma tone curve (0.5) and a soft-edged shadow that halves
-the brightness of 35-65% of the tile. Added with the four-cell study of PLAN.md 3.5. Runs of the
-radiometric-standardisation arms standardise their inputs here too.
-Use --split test only once, after all runs are final.
+--views main       clean pairs and 24 degradations of one image: downsampling, blur, noise, JPEG, haze, motion blur,
+                   photometric shift, the SILI setting (bicubic 5x/6x/8x) and the HiCD setting (its Eq. 1 at 4x/8x)
+--views extra      clean pairs, non-uniform haze, a gamma curve and a soft-edged shadow on either image
+--views imagenetc  clean pairs, ImageNet-C brightness, contrast and fog at severities 1-5 on either image
+
+HiCD leaves two details open. Here the noise level 25/255 bounds the standard deviation, and the shorter width of an
+anisotropic kernel is drawn from U(0.5, longer width). Every random draw is keyed by the tile, so all runs see the same
+inputs. Confusion counts per tile are cached in the run folder. The 95% intervals resample scenes (10,000 draws, seed
+1701). Use --split test only once, after all runs are final.
 """
 import argparse
 import json
@@ -38,16 +31,16 @@ UNSEEN = ("haze", "motion_blur", "photometric")
 PAIRS = [("diverse_new", "diverse"), ("distill", "diverse"), ("new_distill", "diverse"),
          ("new_distill", "diverse_new"), ("new_distill", "distill"), ("diverse", "mixed"), ("wide", "mixed"),
          ("diverse", "wide"), ("mixed", "original"), ("diverse", "original"),
-         ("hicd_ft_distill", "hicd_ft"), ("hicd_ft", "diverse")]  # supplementary fine-tuning pair (PLAN.md 3.5)
-PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of diverse with each expert (PLAN.md 3.5)
+         ("hicd_ft_distill", "hicd_ft"), ("hicd_ft", "diverse")]  # HiCD-setting fine-tuning pair
+PAIRS += [(f"merge_{expert}_a{alpha}", "diverse")  # weight interpolation of diverse with each expert
           for expert in ("hicd_ft", "hicd_ft_distill") for alpha in ("025", "050", "075")]
-PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "recall_ft")]  # loss study (PLAN.md 3.5)
-PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "rs_ft"),  # four-cell study
+PAIRS += [("dir_ft", "diverse_ft"), ("recall_ft", "diverse_ft"), ("dir_ft", "recall_ft")]  # loss study
+PAIRS += [("rs_ft", "diverse_ft"), ("rs_dir_ft", "diverse_ft"), ("rs_dir_ft", "rs_ft"),  # standardised images only
           ("rs_dir_ft", "dir_ft")]
-PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # full method (PLAN.md 3.5)
-PAIRS += [("photo_ft", "rs_ft"), ("photo_ft", "diverse_ft"), ("full_ft", "photo_ft")]  # fair brightness check
-PAIRS += [("dual_ft", "diverse_ft"), ("dual_ft", "rs_ft")]  # dual-path input stem (PLAN.md 3.5)
-PAIRS += [("dual", "diverse"), ("dual", "original")]  # the same stem trained from the start
+PAIRS += [("full_ft", "diverse_ft"), ("full_ft", "dir_ft")]  # wider training degradation
+PAIRS += [("photo_ft", "rs_ft"), ("photo_ft", "diverse_ft"), ("full_ft", "photo_ft")]  # brightness augmentation
+PAIRS += [("dual_ft", "diverse_ft"), ("dual_ft", "rs_ft")]  # DualStem, continued training
+PAIRS += [("dual", "diverse"), ("dual", "original")]  # DualStem, full training
 
 
 def hicd_one(x, r, scale):
@@ -164,6 +157,7 @@ def view_functions():
 
 @torch.inference_mode()
 def run_counts(run, args, cfg, data, names, views, arm):
+    """Per-tile confusion counts (tn, fp, fn, tp) of one run under every view; cached next to the checkpoint."""
     # not at the top: train_official imports this module
     from train_official import DUAL_ARMS, RS_ARMS, dual_stem, standardised_inputs
     folder = args.runs / run
@@ -210,6 +204,7 @@ def run_counts(run, args, cfg, data, names, views, arm):
 
 
 def f1(cm):
+    """F1 of the change class in percent from counts ordered (tn, fp, fn, tp) along the last axis."""
     tn, fp, fn, tp = np.moveaxis(cm, -1, 0)
     return 100 * 2 * tp / np.maximum(2 * tp + fp + fn, 1)
 
@@ -217,10 +212,10 @@ def f1(cm):
 def summarize(counts, configs, scenes, views, step, split):
     names = list(views)
     degraded = [i for i, v in enumerate(names) if v != "clean"]
-    # Degraded views without a brightness/contrast change (four-cell study, PLAN.md 3.5)
+    # Degraded views without a brightness/contrast change (mean_other)
     other = [i for i in degraded if not any(k in names[i] for k in ("haze", "photometric", "gamma", "shadow"))] \
         if "new_area_4x" in names else []  # only for the 25 main views
-    # The 16 views whose degradation type the diverse chain covers (photo_ft study, PLAN.md 3.5)
+    # The 16 views whose degradation type the diverse chain covers (mean_chain)
     chain = [i for i in other if not any(k in names[i] for k in ("hicd", "motion_blur"))]
     ids = np.unique(scenes)
     weights = np.random.default_rng(1701).multinomial(len(ids), [1 / len(ids)] * len(ids), 10000)
@@ -302,7 +297,7 @@ def main():
                    help="main: the 25 pre-registered views; extra: clean and brightness changes that standardisation "
                         "cannot undo; imagenetc: clean and ImageNet-C brightness, contrast and fog on one date")
     p.add_argument("--test-time-std", action="store_true",
-                   help="standardise both images at test time (radiometric normalisation baseline, PLAN.md 3.5); runs "
+                   help="standardise both images at test time without changing the model; runs "
                         "are reported as <arm>_tts and cached separately")
     p.add_argument("--out", type=Path,
                    help="summary JSON (default: experiments/official/evaluation_<split>[_<views>].json)")

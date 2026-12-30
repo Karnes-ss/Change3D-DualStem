@@ -1,5 +1,5 @@
 """How much does the brightness difference between the two dates tell about change, before and after the
-radiometric standardisation of the four-cell study (PLAN.md 3.5)? No model involved; validation tiles only.
+radiometric standardisation? No model involved; validation tiles only.
 
 Per pixel, the luminance difference dY = Y(later) - Y(earlier) on [0, 1] is scored against the change label:
 - mean |dY| in changed and unchanged pixels, and the share of changed pixels that became brighter;

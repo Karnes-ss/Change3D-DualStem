@@ -1,4 +1,4 @@
-"""Group means of F1 for the dual-path study (PLAN.md 3.5) from the per-tile counts that evaluate.py cached.
+"""Group means of F1 for DualStem from the per-tile counts that evaluate.py cached.
 
 ImageNet-C views: clean, the 30-view mean, and means by kind, by date, by kind and date, and by severity. Main views:
 clean, the 24 degraded views, the 16 chain views, the views without a brightness change, and haze plus photometric.

@@ -1,4 +1,4 @@
-"""Feature drift: how far a model's internal features move when one date is degraded (PLAN.md 3.5).
+"""Feature drift: how far a model's internal features move when one date is degraded.
 
 Each validation pair is fed twice to the same model, clean and with one date degraded (the views of
 evaluate.py). Drift is the HiCD correlation gap used by the distill arm (train_official.correlation_gap:

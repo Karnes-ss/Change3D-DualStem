@@ -55,7 +55,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--runs", type=Path, required=True)
     p.add_argument("--select", nargs="+", required=True, help="run:step")
-    p.add_argument("--file-root", default="D:/CodexData/Change3D/LEVIR-CD-256")
+    p.add_argument("--file-root", required=True)
     p.add_argument("--pretrained", default=str(ROOT / "weights/X3D_L.pyth"))
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--out", type=Path, required=True)

@@ -1,4 +1,4 @@
-"""Gate test (PLAN.md 3.4): clean test-set F1 of the original run at step 80,000, evaluated once.
+"""Clean test-set F1 of the original run at step 80,000, evaluated once.
 
 Passes when F1 >= 90.8 (the paper reports 91.82). Only the clean view is computed, and the result file
 refuses to be overwritten, so the test split is not used again before the final evaluation.

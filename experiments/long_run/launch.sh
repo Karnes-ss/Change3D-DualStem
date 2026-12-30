@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Train the given arms one after the other, resuming after a crash or a busy GPU.
-# Usage (from the repository root, Git Bash): bash experiments/long_run/launch.sh [arm ...]
+# Usage (from the repository root): FILE_ROOT=/path/to/LEVIR-CD-256 bash experiments/long_run/launch.sh [arm ...]
 # Arms default to "original mixed"; finished arms (result.json present) are skipped.
 # With SEED set, each run and its log carry an _s<seed> suffix. Set PY to use another interpreter.
 cd "$(dirname "$0")/../.." || exit 1
-PY=${PY:-/c/Users/Lenovo/Documents/Codex/2026-11-03/an/work/change3d-env/Scripts/python.exe}
+PY=${PY:-python}
+: "${FILE_ROOT:?set FILE_ROOT to the LEVIR-CD-256 folder}"
 RUNS=experiments/long_run/runs
 LOG=$RUNS/launch.log
 mkdir -p "$RUNS" || exit 1
@@ -29,10 +30,8 @@ for arm in "$@"; do
     echo "=== $run attempt $attempt $resume $(date '+%F %T')" >> "$LOG"
     touch "$out.log" || exit 1
     first_line=$(( $(wc -l < "$out.log") + 1 ))
-    # SetThreadExecutionState keeps Windows from idle-sleeping only while this process runs
-    "$PY" -u -c "import ctypes,runpy,sys; ctypes.windll.kernel32.SetThreadExecutionState(0x80000001); sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')" \
-      experiments/long_run/train_long.py --arm "$arm" "${seed_args[@]}" $resume \
-      --file-root D:/CodexData/Change3D/LEVIR-CD-256 --pretrained weights/X3D_L.pyth \
+    "$PY" -u experiments/long_run/train_long.py --arm "$arm" "${seed_args[@]}" $resume \
+      --file-root "$FILE_ROOT" --pretrained weights/X3D_L.pyth \
       --output "$out" >> "$out.log" 2>&1
     status=$?
     if (( status == 0 )); then

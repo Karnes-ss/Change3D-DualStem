@@ -1,484 +1,119 @@
-# Change3D-CrossRes
+# DualStem: Change3D under One-Sided Image Degradation
 
-计算机视觉课程期末项目：两期航拍图中有一期变差（变模糊、分辨率变低、有噪声或被压缩）时，Change3D 的建筑变化检测会怎样出错、为什么出错，以及怎样针对原因改进。
+Final project of CS460 Computer Vision, Macau University of Science and Technology.
 
-研究计划、创新点、实验设计和预先登记的评估规则见 [PLAN.md](PLAN.md)，参考文献见 [docs/references.bib](docs/references.bib)。
+Change detection compares two images of the same place taken at different times. This project asks what happens to [Change3D](https://github.com/zhuduowang/Change3D) (CVPR 2025) on the building change dataset LEVIR-CD when only one of the two images is degraded, and adds DualStem, a small change to the input layer that makes the model more robust to brightness and contrast changes.
 
-本仓库基于 [Change3D](https://github.com/zhuduowang/Change3D)（CVPR 2025，commit `2f51dea`）。原仓库说明见 [README_Change3D.md](README_Change3D.md)。上游代码采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 许可证（见 README_Change3D.md）：使用时须注明出处、不得商用，本仓库的修改沿用同一许可证。
+- A degraded new image hurts much more than a degraded old image. Under downsampling and blur, the first mainly causes missed detections and the second mainly causes false alarms.
+- Randomly degrading one image during training (`diverse`) fixes most of the loss from downsampling, blur, noise and JPEG, but makes the model weaker under most brightness, contrast and fog changes.
+- DualStem raises the mean F1 over 30 ImageNet-C brightness, contrast and fog conditions from 59.86 to 72.41 on the test set. F1 on clean pairs drops by 0.14 (0.39 on the validation set).
 
-## 研究问题
+## Method
 
-在 LEVIR-CD 上，把其中一期影像弄差（缩小、模糊、加噪声、JPEG 压缩，或改变亮度、对比度、加雾），建筑位置和标注不变：
+DualStem replaces the first convolution of the encoder. Each image enters twice: the raw image, and a copy standardized per channel to a fixed mean and standard deviation.
 
-- 只用清晰图训练的模型，新图变差时 F1 明显下降，缩小 4 倍时几乎失效；旧图变差的影响小得多。
-- 退化旧图和退化新图导致的错误类型不同：前者主要是误报，后者主要是漏检。
-- 训练时随机退化一期（diverse）是已有工作（SILI、HiCD）中常见的做法，能补回缩小、模糊一类的损失，却让模型更怕两期之间的亮度、对比度差别。
-- 方法：双通路输入层。编码器第一层同时看原图和亮度、对比度标准化后的副本，训练数据、损失和步数与 diverse 完全相同。3 个种子上，ImageNet-C 亮度、对比度、雾 30 种条件（只加在一期上）的平均 F1 比 diverse 高 13.20 分（每个种子 +12 到 +14），两图清晰低 0.39；种子 1 上比论文原版高 6.28 分。测试集（只评估一次）上分别是 +12.55 和 −0.14。见下方"最终方向与结果"。
+- The new weights start at zero, so training starts from the original Change3D.
+- The standard deviation has a lower bound, so that noise and compression artifacts in low-contrast tiles are not amplified.
+- During training, the raw image is hidden for half of the samples, so that the model learns to use the copy.
 
-## 目录
+The training data, loss and number of steps are the same as for `diverse`. The change adds 648 parameters and needs no information about which image is degraded. The code is the class `DualPathStem` in [experiments/official/train_official.py](experiments/official/train_official.py); the training arm is called `dual`.
 
-| 路径 | 内容 |
-|---|---|
-| `model/` `data/` `scripts/` `utils/` `eval_func/` | Change3D 代码；`model/trainer.py`、`scripts/train_BCD.py` 有本地修改，`scripts/prepare_levir.py` 等为本地新增，见 [REPRODUCTION.md](REPRODUCTION.md) |
-| `experiments/official/` | **正式实验**（官方训练设置：batch 16、80,000 步，在 AutoDL RTX 4090 上运行）：训练 `train_official.py`、Linux 启动脚本 `launch.sh`、全部预登记条件的评估 `evaluate.py`，用法见该目录的 README |
-| `experiments/long_run/` | **预实验**（本机 20,000 步、batch 2）：original / mixed / wide / diverse 的训练（`train_long.py`、`launch.sh`）；退化函数 `degradations.py`；泛化测试 `generalize.py`；误报与漏检位置分析 `error_analysis.py`；未见过的退化 `unseen_types.py` |
-| `weights/` | X3D-L 主干（不进 git） |
-| `outputs/` | 各阶段的 HTML 实验报告和论文中文精读（不进 git） |
-| `docs/course/` | 课程要求与报告模板（不进 git） |
+## Results
 
-`experiments/official/` 引用 `experiments/long_run/` 中的退化函数和评估代码，请保持两者在 `experiments/` 下的相对位置。
+F1 (%) on the LEVIR-CD test set, trained for 80,000 steps. The test set was used once for this comparison, after all models were final.
 
-## 外部依赖
-
-- Python 环境：`C:\Users\Lenovo\Documents\Codex\2026-11-03\an\work\change3d-env\Scripts\python.exe`（Python 3.11.9，PyTorch 2.2.0+cu118）
-- 数据：`D:\CodexData\Change3D\LEVIR-CD-256`（256×256 图块：训练 7,120 / 验证 1,024 / 测试 2,048）
-
-## 最终方向与结果（验证集 2026-12-12；测试集 2026-12-14，只评估一次）
-
-主线：① 论文原版 → ② 加单侧退化训练（已有做法 `diverse`）→ ③ 换上双通路输入层（我们的方法 `dual`）。② 和 ③ 的训练数据、损失和步数完全相同，只差编码器第一层。
-
-各项实验的做法和判定标准都在训练前写进 [PLAN.md](PLAN.md) 3.5。比较按种子配对，95% 区间按场景自助法求得（只反映场景抽样，不反映种子间差别）。
-
-### 方法：双通路输入层（`dual`）
-
-- 问题：单侧退化训练让模型扛住了缩小、模糊、噪声、JPEG，却更怕两期之间整体的亮度、对比度差别（见下方"诊断与分析"）。只把输入做亮度标准化能修好这一点，但会删掉原图里的一部分变化线索，两图清晰下降。
-- 做法：只改编码器的第一层卷积，输入从 3 个通道变成 6 个：原图 3 通道，加上同一张图按通道做亮度、对比度标准化后的 3 通道。标准化时标准差设下限，避免把平坦图块里的噪声和压缩痕迹放大。中间的感知帧不是照片，不给它标准化副本。
-- 训练：新增通道的权重从 0 开始；训练时一半样本遮掉原图通道，逼新通路学会单独工作（多输入网络常用的通路 dropout，Neverova et al., TPAMI 2016）。其余与 diverse 完全相同：预训练 X3D 出发，diverse 输入，BCE + Dice，80,000 步，batch 16，学习率 2e-4。
-- 测试：不遮挡，不加任何步骤，也不需要知道哪一期变差。参数只多 648 个。
-- 代码：`experiments/official/train_official.py` 中的 `DualPathStem`，训练组名 `dual`。
-
-### 主表
-
-亮度、对比度、雾按 ImageNet-C（Hendrycks & Dietterich, ICLR 2019）的做法，5 个强度，只加在旧图或新图上，共 30 种。② ③ 是 3 个种子（20261126、20261127、20261128）的平均，① 只有种子 20261126。
-
-| | 训练 | 两图清晰 | 缩小、模糊、噪声、JPEG 16 种平均 | ImageNet-C 30 种平均 | 亮度 | 对比度 | 雾 |
-|---|---|---|---|---|---|---|---|
-| ① 论文原版 `original` | 清晰图，80,000 步 | 92.02 | 45.55 | 65.41 | 82.76 | 58.05 | 55.42 |
-| ② `diverse`（已有做法） | 单侧随机退化，80,000 步 | 92.05 | 90.28 | 58.56 | 77.56 | 49.90 | 48.22 |
-| ③ `dual`（我们的方法） | 同 ②，换双通路输入层 | 91.66 | 89.90 | **71.76** | **89.19** | **63.01** | **63.09** |
-
-怎么读这张表（数值是验证集 F1，单位 %，越高越好）：
-
-- ① 论文原版：只用两张清晰图训练，即论文的设置。
-- ② diverse：训练时每对图随机把一张（旧图或新图）弄差，方式是缩小、模糊、加噪声、JPEG 压缩的随机组合；这是已有工作的常用做法，也是最强的对照。
-- ③ dual：训练用的图、弄差方式、步数都和 ② 一样，只把编码器第一层换成双通路（同时看原图和亮度标准化后的副本）。
-- 两图清晰：两张图都不弄差，即原数据集上的正常表现。
-- 缩小、模糊、噪声、JPEG 16 种：只弄差一张图（缩小 3–8 倍、模糊、加噪声、JPEG 压缩，旧图或新图），共 16 种条件的平均。这几类退化 ② ③ 训练时见过，部分强度超过训练范围。
-- ImageNet-C 30 种：亮度、对比度、雾三类，每类 5 个强度，只加在旧图或新图上，共 30 种的平均；② ③ 训练时都没见过这三类。亮度、对比度、雾三列各是其中 10 种的平均。
-
-③ − ②（训练数据和步数完全相同，3 个种子按种子配对）：
-
-| 条件 | 差（95% 区间） | 三个种子 |
-|---|---|---|
-| ImageNet-C 30 种平均 | **+13.20** [+11.73, +14.62] | +12.20 / +13.63 / +13.77 |
-| 新图变差（15 种） | +23.45 [+20.97, +25.61] | 都为正 |
-| 旧图变差（15 种） | +2.95 [+1.34, +4.97] | 都为正 |
-| 亮度 / 对比度 / 雾 | +11.63 / +13.10 / +14.86 | 都为正 |
-| 两图清晰 | −0.39 [−0.80, −0.09] | −0.15 / −0.61 / −0.41 |
-| 缩小、模糊、噪声、JPEG 16 种 | −0.38 [−0.86, −0.05] | −0.23 / −0.46 / −0.45 |
-| 原 25 种条件中的 24 种退化平均 | +3.30 [+2.71, +3.87] | +3.30 / +3.09 / +3.52 |
-| 额外 6 种（不均匀加雾、伽马、局部阴影） | +15.40 [+13.70, +17.38] | +14.84 / +14.62 / +16.74 |
-
-- 从 ① 到 ②：单侧退化训练把缩小类条件从 45.55 提到 90.26，ImageNet-C 却掉了 5.91 [4.77, 6.99]（种子 1）。
-- 从 ② 到 ③：训练数据不变，ImageNet-C 提高 13.20，3 个种子都在 +12 到 +14 之间；种子 1 上比论文原版还高 6.28 [+4.71, +8.04]。
-- 代价：两图清晰和缩小类条件各低约 0.4。预登记的判定里，ImageNet-C 的两条（区间大于 0，3 个种子都为正）满足；两图清晰平均下降不超过 0.3 这一条没满足（0.39）。所以结论是"以约 0.4 分的代价换来亮度类鲁棒性的稳定提升"，不说"不损失"。
-- 提升集中在新图变差时：那时 diverse 漏检最多，旧图变差本来就不太伤。
-
-评估为什么选 ImageNet-C：双通路针对两期之间整体亮度、对比度、雾一类的差异，按通行做法在方法针对的问题上用公认基准评估，再报告两图清晰和缩小类条件的代价。这项评估是在看到微调版种子 1 在自有条件上的结果之后才定的，PLAN.md 中已写明。
-
-### 测试集结果（2026-12-14，只评估一次）
-
-主线 7 个模型（① 种子 1，② ③ 各 3 个种子，都是第 80,000 步）在测试集（2,048 个图块、128 个场景）上评估一次，条件与验证集相同（原 25 种、额外 7 种、ImageNet-C 31 种）。之前测试集只在复现门槛时用过一次（① 两图清晰 91.65，本次结果相同）。没有根据测试集结果改动任何设置。
-
-| | 两图清晰 | 缩小、模糊、噪声、JPEG 16 种平均 | ImageNet-C 30 种平均 | 亮度 | 对比度 | 雾 |
-|---|---|---|---|---|---|---|
-| ① 论文原版 `original` | 91.65 | 45.09 | 66.15 | 82.75 | 58.97 | 56.72 |
-| ② `diverse`（已有做法） | 91.68 | 89.60 | 59.86 | 78.13 | 50.99 | 50.45 |
-| ③ `dual`（我们的方法） | 91.53 | 89.44 | **72.41** | **89.04** | **63.54** | **64.65** |
-
-③ − ②（3 个种子按种子配对，右列为验证集上的同一项）：
-
-| 条件 | 测试集（95% 区间） | 三个种子 | 验证集 |
+| Model | Clean pairs | Seen types (16) | ImageNet-C (30) |
 |---|---|---|---|
-| ImageNet-C 30 种平均 | **+12.55** [+11.69, +13.36] | +11.95 / +12.67 / +13.04 | +13.20 |
-| 新图变差（15 种） | +23.07 [+21.47, +24.59] | 都为正 | +23.45 |
-| 旧图变差（15 种） | +2.04 [+1.39, +2.78] | 都为正 | +2.95 |
-| 亮度 / 对比度 / 雾 | +10.91 / +12.55 / +14.20 | 都为正 | +11.63 / +13.10 / +14.86 |
-| 两图清晰 | −0.14 [−0.30, −0.01] | −0.23 / −0.09 / −0.12 | −0.39 |
-| 缩小、模糊、噪声、JPEG 16 种 | −0.16 [−0.35, +0.03] | −0.33 / −0.02 / −0.11 | −0.38 |
-| 原 25 种条件中的 24 种退化平均 | +2.88 [+2.47, +3.28] | +2.58 / +2.83 / +3.22 | +3.30 |
-| 额外 6 种（不均匀加雾、伽马、局部阴影） | +13.00 [+11.66, +14.47] | +12.30 / +12.14 / +14.57 | +15.40 |
+| `original`: Change3D trained on clean pairs (1 seed) | 91.65 | 45.09 | 66.15 |
+| `diverse`: one image of a pair randomly degraded in training (3 seeds) | **91.68** | **89.60** | 59.86 |
+| `dual`: DualStem (3 seeds) | 91.53 | 89.44 | **72.41** |
 
-- 测试集和验证集的结论一致：亮度、对比度、雾上稳定提升，主要在新图变差时；两图清晰和缩小类条件基本持平。
-- 种子 1 与论文原版比：② ImageNet-C −5.85 [−6.59, −5.02]，③ +6.10 [+5.19, +7.02]；③ 两图清晰 −0.17 [−0.37, +0.02]。
-- 代价比验证集小：两图清晰 −0.14，在 0.3 以内（验证集 −0.39，超过 0.3）。报告里两个数都给，代价写"约 0.1 到 0.4"。
-- 最差的一种条件，② ③ 都是新图 HiCD 8×：③ − ② 为 −3.86 [−5.30, −2.48]（验证集 −1.74 [−3.68, +0.05]）。
+"Seen types" are downsampling, blur, noise and JPEG on one image. "ImageNet-C" is brightness, contrast and fog at five severities on the old or the new image; no model saw these in training.
 
-结果文件：[evaluation_test_main.json](experiments/official/evaluation_test_main.json)、[evaluation_test_extra.json](experiments/official/evaluation_test_extra.json)、[evaluation_test_imagenetc.json](experiments/official/evaluation_test_imagenetc.json)，分组平均 [evaluation_test_dual_groups.json](experiments/official/evaluation_test_dual_groups.json)（`dual_groups.py --split test`）。
+DualStem still fails under strong contrast loss: on the validation set, its mean F1 is 15.6 at ImageNet-C contrast severities 3 to 5 on the new image.
 
-### 补充对照：只用调过亮度的图（3 个种子平均）
+## Requirements
 
-| | 两图清晰 | 缩小类 16 种 | ImageNet-C 30 种 |
-|---|---|---|---|
-| ② diverse，测试前把两张图都做亮度标准化（不改模型） | 87.68 | 84.55 | 75.16 |
-| `rs_ft`：两张输入都只给标准化图（微调设置） | 90.98 | 88.05 | 80.48 |
-| ③ `dual` | 91.66 | 89.90 | 71.76 |
-
-- 只看亮度、对比度、雾，这两种做法都比 ③ 高；但两图清晰和缩小类条件掉 1 到 5 分，③ 只掉约 0.4。③ 减去测试前标准化（按种子配对）：两图清晰 +3.99 [+1.71, +7.55]，缩小类 +5.34 [+2.97, +9.01]，ImageNet-C −3.40 [−5.84, −0.18]。
-- `rs_ft` 是在 diverse 上微调 10,000 步，和它同设置的对照是 `diverse_ft`（附录 A）：ImageNet-C +21.64 [+19.50, +23.72]，两图清晰 −1.08。
-
-### 附录 A：微调版（`dual_ft`，3 个种子）
-
-同样的输入层，加在已训练好的 diverse（第 80,000 步）上再训练 10,000 步（学习率 2e-5）；对照 `diverse_ft` 用同样设置、不改输入层。
-
-| | 两图清晰 | 缩小类 16 种 | ImageNet-C 30 种 | 亮度 | 对比度 | 雾 |
-|---|---|---|---|---|---|---|
-| `diverse_ft`（对照，3 种子平均） | 92.06 | 90.27 | 58.84 | 78.12 | 50.27 | 48.13 |
-| `dual_ft`（3 种子平均） | 91.58 | 89.41 | 66.48 | 81.88 | 59.97 | 57.58 |
-
-| 条件 | `dual_ft` − `diverse_ft`（95% 区间） | 三个种子 |
-|---|---|---|
-| ImageNet-C 30 种平均 | +7.64 [+6.73, +8.40] | +8.75 / +11.41 / +2.75 |
-| 新图变差（15 种） | +13.92 [+12.22, +15.35] | 都为正 |
-| 旧图变差（15 种） | +1.36 [+0.46, +2.36] | +2.53 / +2.36 / −0.81 |
-| 两图清晰 | −0.48 [−0.67, −0.35] | −0.54 / −0.35 / −0.55 |
-| 缩小、模糊、噪声、JPEG 16 种 | −0.86 [−1.10, −0.68] | 都为负 |
-
-ImageNet-C 的提升满足预登记判定（区间大于 0，3 个种子都为正），但两图清晰和缩小类的下降超过 0.3，没过原先的无代价门槛。从头训练时代价变小（两图清晰 −0.39、缩小类 −0.38），ImageNet-C 的提升更大（+13.20），种子间也更稳定。
-
-### 附录 B：其他尝试（微调设置，3 个种子，与 `diverse_ft` 比）
-
-| 组 | 改了什么 | 24 种平均之差 | 两图清晰之差 | 结论 |
-|---|---|---|---|---|
-| `recall_ft` | 所有退化图对多罚漏检 | +0.04 [−0.05, +0.14] | +0.00 | 无明显作用 |
-| `dir_ft` | 按退化方向计分 | −0.00 [−0.06, +0.05] | −0.00 | 无效 |
-| `rs_ft` | 两张输入都只给标准化图 | +1.54 [−0.10, +2.73] | −1.08 | 不过线：其余 20 种平均 −2.64 |
-| `rs_dir_ft` | 标准化 + 按方向计分 | +1.46 [−0.16, +2.63] | −1.14 | 不过线，两部分不叠加 |
-| `full_ft` | 训练时加入 HiCD 式退化和整体亮度变化 | +6.00 [+5.05, +6.83] | −0.24 | 训练数据与对照不同，不作为方法 |
-
-`full_ft` 的 +6.00 来自训练覆盖：它见过的 6 种测试条件（HiCD 设定、新旧图加雾、新旧图色彩变化）平均 +26.62，两边都见过的 16 种 −0.92，两边都没见过的 6 种（运动模糊、伽马、局部阴影）+3.57。`photo_ft`（只加亮度变化的公平检查）中途停止，没有结果。从头训练的 A（多退化新图）与 B（HiCD 式蒸馏）各只有种子 1，与 diverse 比：A 为 −0.06 [−0.39, +0.24]；B 为 +0.18 [−0.08, +0.42]。正式的 mixed、wide 不再跑，相关数字只有预实验（下方进度记录）。
-
-### 诊断与分析
-
-- 抗退化训练让模型怕两期之间的亮度变化，不只限于均匀加雾（种子 1；diverse 种子 2、3 同样偏低）：
-
-  | 条件 | original | diverse | diverse 种子 2 / 3 |
-  |---|---|---|---|
-  | 新图均匀加雾 | 60.43 | 31.32 | |
-  | 新图不均匀加雾 | 58.73 | 31.27 | 35.01 / 23.09 |
-  | 新图伽马 | 83.15 | 75.88 | 77.73 / 71.63 |
-  | 新图局部阴影 | 89.11 | 86.94 | 86.31 / 87.02 |
-
-  在 ImageNet-C 的亮度、对比度、雾上同样成立：diverse 比 original 低 5.91 [4.77, 6.99]（30 种平均，种子 1）。
-
-- 只在测试时把两张图都做亮度标准化，diverse 的新图加雾从 31.32 回到 87.59，但两图清晰从 91.96 降到 87.59（[radiometric_check_val.json](experiments/official/radiometric_check_val.json)）。训练进去后仍低 1.08（`rs_ft`）。原因（[brightness_cue_val.json](experiments/official/brightness_cue_val.json)）：只看两期亮度差区分变化与不变的 AUC 从 0.593 降到 0.564；而且损失集中在对比度最低的四分之一图块，那里标准化放大了噪声和压缩痕迹（新图 JPEG q20：89.9 → 7.7，两图清晰：91.2 → 88.0）。双通路针对这两点：保留原图通路，并给标准差设下限。
-- 线性探针：从感知帧特征读出"哪一期变差"的准确率，original、diverse 和三组微调都在 92% 左右（[probe_side_val.json](experiments/official/probe_side_val.json)）。
-
-结果文件：主表 [evaluation_val_dual_scratch3.json](experiments/official/evaluation_val_dual_scratch3.json)（3 个种子，带 `_extra`、`_imagenetc`；种子 1 单独的结果在 `evaluation_val_dual_scratch.json`）、补充对照 [evaluation_val_tts.json](experiments/official/evaluation_val_tts.json)、[evaluation_val_imagenetc_tts.json](experiments/official/evaluation_val_imagenetc_tts.json)、[evaluation_val_imagenetc_rs.json](experiments/official/evaluation_val_imagenetc_rs.json)、分组平均 [evaluation_val_dual_groups.json](experiments/official/evaluation_val_dual_groups.json)（`dual_groups.py`）；附录 A [evaluation_val_imagenetc_dual.json](experiments/official/evaluation_val_imagenetc_dual.json)、[evaluation_val_dual.json](experiments/official/evaluation_val_dual.json)（带 `_extra`）、[evaluation_val_imagenetc_base.json](experiments/official/evaluation_val_imagenetc_base.json)（original、diverse）；附录 B [evaluation_val_full_method.json](experiments/official/evaluation_val_full_method.json)、[evaluation_val_four_cell.json](experiments/official/evaluation_val_four_cell.json)（各带 `_extra`）、[evaluation_val_base_extra.json](experiments/official/evaluation_val_base_extra.json)、[evaluation_val_B_s1.json](experiments/official/evaluation_val_B_s1.json)。两张卡上的结果用 `combine_counts.py` 从缓存的逐图块计数合并，统计方法与 `evaluate.py` 相同。
-
-## 12-09 进度记录
-
-正式实验的门槛测试已通过（2026-12-09 02:00）。original 按官方设置训练 80,000 步，测试集上两图清晰时 F1 为 91.65（IoU 84.58，precision 92.52，recall 90.79），论文为 91.82，门槛为 90.8，结果见 [gate_test.json](experiments/official/gate_test.json)。测试集此后只在最终统一评估时再用一次。12-09 13:00 起，其余训练分在两张 RTX 4090 上同时进行；第二张卡上切好的数据与第一张逐像素核对一致。
-
-正式训练进度（先跑完种子 20261126 的 A、B、A + B；普通组每次约 7 小时，B 和 A + B 每次约 10–11 小时）：
-
-| 训练 | 卡 | 状态 |
-|---|---|---|
-| original | 1 | 2026-12-09 01:57 完成，门槛测试通过 |
-| diverse | 1 | 2026-12-09 09:02 完成 |
-| diverse_new（A） | 1 | 2026-12-09 16:06 完成 |
-| distill（B） | 1 | 进行中，预计 12-10 02:30 完成 |
-| new_distill（A + B） | 2 | 12-09 17:00 停止（第 10,500 步），不再训练，原因见 PLAN.md 3.5 末尾 |
-| 补充实验 hicd_ft、hicd_ft_distill（各 10,000 步微调） | 2 | 2026-12-09 19:27 完成，结果见下文 |
-| 种子 20261127 的 B | 2 | 进行中，预计 12-10 05:45 完成 |
-| 种子 20261128 的 diverse、种子 20261127 的 A，然后 wide | 2 | 排队 |
-| 种子 20261127 的 diverse、种子 20261128 的 B、种子 20261128 的 A，然后 mixed | 1 | 排队 |
-
-B 和 diverse 的 3 个种子预计 12-10 20:00 全部完成，全部训练预计 12-11 10:00 完成。
-
-第 80,000 步验证集 F1（训练时的 5 种验证条件；单种子；完整的预登记条件在全部训练结束后统一评估）：
-
-| 条件 | original | diverse |
-|---|---|---|
-| clean | 92.01 | 91.96 |
-| old_2x | 91.29 | 92.00 |
-| new_2x | 88.46 | 91.38 |
-| old_4x | 79.99 | 91.81 |
-| new_4x | 8.43 | 90.38 |
-
-官方设置下的结论与预实验一致：只用清晰图训练时，新图缩小 4 倍几乎失效，旧图缩小 4 倍的影响小得多；diverse 把各条件补到 clean 附近，clean 只低 0.05。diverse 在 new_4x 上只比 clean 低 1.6，A 和 B 在训练范围内的提升空间很小，判定以 PLAN.md 3.5 预先确定的新图 8× 和 HiCD 设定（8×）为准。
-
-A（diverse_new）种子 1 与 diverse 的对比（2026-12-09 16:35；验证集 25 种条件；95% 区间按场景自助法求得）。只有一个种子，只看趋势，不按预登记标准下结论：
-
-| 条件 | diverse | A | A − diverse（95% 区间） |
-|---|---|---|---|
-| 两图清晰（`clean`） | 91.96 | 91.85 | −0.11 [−0.37, +0.08] |
-| 新图面积缩小 8 倍（`new_area_8x`） | 86.52 | 86.88 | +0.36 [+0.12, +0.62] |
-| 新图 bicubic 缩小 8 倍（`new_bicubic_8x`） | 87.13 | 87.31 | +0.18 [−0.08, +0.46] |
-| 新图 HiCD 设定 8×（`new_hicd_x8`） | 27.52 | 28.70 | +1.19 [−0.51, +2.64] |
-| 新图色彩变化（`new_photometric`） | 75.97 | 78.35 | +2.38 [+0.65, +4.56] |
-| 旧图加雾（`old_haze`） | 82.99 | 79.27 | −3.72 [−7.23, −0.71] |
-| 旧图色彩变化（`old_photometric`） | 89.59 | 88.75 | −0.84 [−1.73, −0.21] |
-| 24 种退化条件的平均 | | | −0.06 [−0.39, +0.24] |
-
-A 把训练往新图倾斜，结果也是这样：新图退化的条件大多小幅上升，旧图退化的条件大多小幅下降（多数在 −0.1 到 −0.2 之间，旧图加雾为 −3.72），平均基本持平。新图 8× 只高 0.36，HiCD 设定 8× 高 1.19 但区间跨过 0，都远低于预登记的 +2。clean 只低 0.11，在 0.3 的容许范围内。`evaluate.py` 的判定为 no clear improvement。B 和 A + B 的种子 1 预计 12-10 凌晨完成。完整结果见 [evaluation_val_interim.json](experiments/official/evaluation_val_interim.json)，全部训练结束后由统一评估取代。
-
-补充实验：HiCD 设定下的微调对照（设计和判定标准见 PLAN.md 3.5 末尾，运行前确定；单种子，探索性；2026-12-09 19:50）。两组都从 diverse 第 80,000 步出发，一半图对把新图按 HiCD 式 (1) 缩小 8× 退化，微调 10,000 步，只差有没有老师：
-
-| 条件 | diverse | 不加老师（`hicd_ft`） | 加老师（`hicd_ft_distill`） | 加老师 − 不加老师（95% 区间） |
-|---|---|---|---|---|
-| 两图清晰（`clean`） | 91.96 | 91.74 | 91.69 | −0.06 [−0.13, +0.01] |
-| 新图 HiCD 设定 8×（`new_hicd_x8`） | 27.52 | 76.93 | 77.06 | +0.13 [−0.04, +0.37] |
-| 新图 HiCD 设定 4×（`new_hicd_x4`） | 38.51 | 79.93 | 79.20 | −0.74 [−1.05, −0.48] |
-| 新图面积缩小 8 倍（`new_area_8x`） | 86.52 | 83.48 | 83.47 | −0.02 [−0.13, +0.11] |
-| 旧图面积缩小 8 倍（`old_area_8x`） | 91.17 | 84.21 | 84.24 | +0.03 [−0.48, +0.65] |
-| 新图加雾（`new_haze`） | 31.32 | 23.87 | 28.30 | +4.43 [+2.62, +6.46] |
-| 新图色彩变化（`new_photometric`） | 75.97 | 70.27 | 71.99 | +1.72 [+0.94, +2.82] |
-| 旧图加雾（`old_haze`） | 82.99 | 80.93 | 82.08 | +1.15 [+0.44, +2.00] |
-| 24 种退化条件的平均 | 82.13 | 84.00 | 84.18 | +0.19 [+0.07, +0.30] |
-
-- 训练见过 HiCD 退化后，HiCD 设定 8× 从 27.52 升到 76.93，与 HiCD 原文不加蒸馏的基线（78.71）相当。代价是 diverse 学到的其他条件普遍下降，例如旧图面积缩小 8 倍 −6.96，新图加雾 −7.45，新图色彩变化 −5.70。
-- 按预先写好的判定，加老师在 HiCD 设定 8× 上为 +0.13，区间跨过 0：在训练范围内也看不到蒸馏的效果，没有复现 HiCD 原文约 +6.8 的提升。多数轻度条件下，加老师略低（−0.1 到 −0.3）。
-- 加老师在加雾和色彩变化上明显更好（新图加雾 +4.43），这些都是训练中没有的退化。一个可能的解释：老师是只用清晰图训练的 original，预实验中 original 在加雾时比用退化训练的模型好，蒸馏让学生保留了一部分这种特性。只有一个种子，只作线索，在主实验 B 的 3 个种子中复核。
-- 这是微调，从头训练时的效果没有测。完整结果见 [evaluation_val_hicd_ft.json](experiments/official/evaluation_val_hicd_ft.json)。
-
-加长对照（2026-11-27 04:08 两组都已完成）。第 20,000 步验证集 F1（original → mixed）：clean 90.07 → 89.68，old_2x 87.97 → 89.49，new_2x 84.83 → 89.20，old_4x 73.15 → 88.68，new_4x 5.28 → 86.77。训练充分后，混入低清图在清晰图上的代价只剩 −0.39；单种子，测试集未用。
-
-泛化测试（`experiments/long_run/generalize.py`，结果在 `generalization.json`）：只退化一期、训练时没见过的退化下，新图 3x / bicubic 4x / 高斯模糊时 mixed 仍有 86–88；新图 8x 只有 44.07（original 1.97）；JPEG q20 与噪声 σ20 时 mixed 不比 original 好（−0.3 到 −1.8），新图加噪声时两组都只有约 76–78。
-
-diverse 训练设置：与 mixed 使用同一批“干净/退化”图对和同一期，但退化的那一期改为随机退化链：模糊 σ 0.5–2（概率 0.4）→ 缩小 1.5–6 倍，核随机为 area/bilinear/bicubic（0.8）→ 噪声 σ 1–15（0.4）→ JPEG 质量 30–95（0.4），至少做一步（`degradations.CHAIN`）。8 倍、噪声 σ20、JPEG q20 都在训练范围之外，用来检验能否泛化到没见过的强度。
-
-### 20,000 步三组验证结果
-
-每个检查点（checkpoint）都评估同一批 1,024 对验证图。F1 综合了查准率（precision）和查全率（recall），按 0–100 报告，越高越好。以下差值单位均为百分点。本轮仅训练 diverse，original 和 mixed 使用已有的 20,000 步权重。三组均为同一个训练随机种子（random seed，20261126），2,048 对测试图继续保留给定稿。
-
-#### 学习曲线
-
-每格为 **mixed / diverse**。old 表示只降低旧图清晰度，new 表示只降低新图清晰度。
-
-| 训练步数 | clean | old_2x | new_2x | old_4x | new_4x |
-|---:|---:|---:|---:|---:|---:|
-| 2,500 | 83.32 / 82.95 | 83.05 / 82.20 | 82.49 / 81.65 | 81.91 / 78.81 | 75.67 / 77.07 |
-| 5,000 | 86.00 / 87.48 | 85.24 / 87.28 | 85.26 / 86.63 | 80.68 / 86.50 | 81.55 / 83.74 |
-| 7,500 | 87.80 / 86.84 | 87.49 / 85.76 | 87.44 / 85.12 | 86.10 / 78.93 | 84.58 / 79.94 |
-| 10,000 | 88.80 / 88.31 | 88.46 / 87.71 | 88.28 / 87.47 | 86.95 / 86.13 | 85.81 / 84.73 |
-| 12,500 | 88.44 / 88.74 | 88.27 / 88.47 | 87.89 / 87.82 | 87.54 / 87.76 | 85.30 / 85.58 |
-| 15,000 | 89.36 / 89.28 | 89.18 / 89.05 | 88.79 / 88.53 | 88.22 / 88.34 | 85.72 / 86.13 |
-| 17,500 | 89.84 / 89.92 | 89.69 / 89.73 | 89.30 / 89.19 | 88.89 / 89.09 | 86.47 / 86.95 |
-| 20,000 | 89.68 / 89.63 | 89.49 / 89.46 | 89.20 / 88.91 | 88.68 / 88.80 | 86.77 / 86.70 |
-
-#### 泛化对比
-
-三组用相同验证图和相同退化。95% 区间通过按场景配对重抽样（paired scene bootstrap）获得：从 64 个场景中有放回地抽取，三组共用每次抽到的场景，共 10,000 次。区间反映验证场景的差异；不同训练种子之间的波动还未估计。差值使用未四舍五入的分数计算。
-
-| 验证条件 | original | mixed | diverse | diverse − mixed | 差值的 95% 区间 |
-|---|---:|---:|---:|---:|---|
-| 双清晰 (clean) | 90.07 | 89.68 | 89.63 | -0.05 | [-0.29, +0.25] |
-| 新图面积缩小 4 倍 (new_area_4x) | 5.29 | 86.77 | 86.70 | -0.08 | [-0.44, +0.40] |
-| 旧图面积缩小 3 倍 (old_area_3x) | 76.60 | 88.84 | 89.08 | +0.23 | [-0.31, +1.10] |
-| 新图面积缩小 3 倍 (new_area_3x) | 17.84 | 87.55 | 87.34 | -0.22 | [-0.52, +0.13] |
-| 旧图面积缩小 8 倍 (old_area_8x) | 68.90 | 81.57 | 87.58 | +6.01 | [+3.03, +10.18] |
-| 新图面积缩小 8 倍 (new_area_8x) | 1.97 | 44.07 | 80.18 | +36.12 | [+31.13, +41.66] |
-| 旧图双三次缩小 4 倍 (old_bicubic_4x) | 73.50 | 88.56 | 88.80 | +0.24 | [-0.35, +1.14] |
-| 新图双三次缩小 4 倍 (new_bicubic_4x) | 5.78 | 86.16 | 86.30 | +0.13 | [-0.26, +0.60] |
-| 旧图高斯模糊 σ2 (old_blur_s2) | 72.57 | 88.55 | 88.86 | +0.31 | [-0.36, +1.37] |
-| 新图高斯模糊 σ2 (new_blur_s2) | 4.65 | 86.68 | 87.21 | +0.53 | [+0.10, +1.10] |
-| 旧图JPEG 质量 20 (old_jpeg_q20) | 89.32 | 88.62 | 89.14 | +0.52 | [-0.10, +1.52] |
-| 新图JPEG 质量 20 (new_jpeg_q20) | 83.97 | 83.68 | 85.21 | +1.53 | [+1.05, +2.16] |
-| 旧图高斯噪声 σ20 (old_noise_s20) | 86.41 | 84.92 | 89.01 | +4.09 | [+1.26, +8.20] |
-| 新图高斯噪声 σ20 (new_noise_s20) | 77.70 | 75.90 | 87.42 | +11.52 | [+8.90, +14.95] |
-
-#### 四个问题
-
-1. **两张图都清晰。** mixed 为 89.68，diverse 为 89.63，低 0.05 个百分点。95% 区间为 [−0.29, +0.25]，这批验证场景还分辨不出谁更好。
-2. **新图受训练范围以外的强退化。** 面积缩小 8 倍 +36.12，95% 区间 [+31.13, +41.66]（区间全在 0 以上）；高斯噪声 σ20 +11.52，95% 区间 [+8.90, +14.95]（区间全在 0 以上）；JPEG 质量 20 +1.53，95% 区间 [+1.05, +2.16]（区间全在 0 以上）。
-3. **mixed 表现较好的三类模糊。** 没观察到明确的性能下降。六个单侧条件中只有新图缩小 3 倍略降，新图高斯模糊则有小幅提升。逐项差值为面积缩小 3 倍：旧图 +0.23（区间包含 0），新图 -0.22（区间包含 0）；双三次缩小 4 倍：旧图 +0.24（区间包含 0），新图 +0.13（区间包含 0）；高斯模糊 σ2：旧图 +0.31（区间包含 0），新图 +0.53（区间全在 0 以上）。负值表示实测有回落，区间跨 0 时，现有验证场景不足以确定回落方向。
-4. **新旧图谁更怕退化。** 对同一模型、同一退化，旧图退化的 F1 减去新图退化的 F1；正值表示退化落在新图上损失更大。diverse 的六组条件中有 6 组为正：面积缩小 3 倍 +1.74，面积缩小 8 倍 +7.40，双三次缩小 4 倍 +2.50，高斯模糊 σ2 +1.65，JPEG 质量 20 +3.92，高斯噪声 σ20 +1.59。最终学习曲线上，2 倍和 4 倍也可直接比较：2 倍 +0.54，4 倍 +2.11。在 8 倍缩小、加噪声两种情况下，mixed 的新旧差距分别为 37.50 和 9.02 个百分点，diverse 将差距缩至 7.40 和 1.59。以上为观测差值，表内的区间用于 diverse 与 mixed 的比较。
-
-### 缩放范围消融（ablation）与多种子计划
-
-wide 沿用 mixed 的图对和退化日期。每个选中的图对都只做一次面积缩放（area resize），缩小倍数在 1.5–6 之间均匀抽取。diverse 的缩放范围相同，同时允许不同缩放方式、模糊、噪声和 JPEG 压缩，缩放步骤的抽取概率设为 0.8。比较两组可检验仅扩大缩放范围能解释多少改善。
-
-wide 使用种子 20261126。mixed 和 diverse 各补 20261127、20261128 两个种子，连同已有结果，共三对相同种子的对照。各训练 20,000 步，在相同的验证图上按种子配对比较，测试集保留给定稿。
-
-### wide 消融与三种子验证结果
-
-全部使用 1,024 对验证图，训练结束记录的 `test_evaluated` 均为 `false`。F1 按 0–100 报告，差值用未四舍五入的分数计算，单位为百分点。
-
-#### 各运行到第 20,000 步的验证 F1
-
-| 运行目录 | 种子 | clean | old_2x | new_2x | old_4x | new_4x | 训练及定期验证用时 |
-|---|---|---|---|---|---|---|---|
-| `original` | 20261126 | 90.07 | 87.97 | 84.83 | 73.15 | 5.28 | 约 3 小时 4 分钟（2 次启动） |
-| `mixed` | 20261126 | 89.68 | 89.49 | 89.20 | 88.68 | 86.77 | 2 小时 49 分钟 |
-| `diverse` | 20261126 | 89.63 | 89.46 | 88.91 | 88.80 | 86.70 | 3 小时 14 分钟 |
-| `wide` | 20261126 | 89.85 | 89.69 | 89.38 | 89.18 | 86.92 | 约 6 小时 53 分钟（2 次启动） |
-| `mixed_s20261127` | 20261127 | 90.04 | 89.93 | 89.52 | 89.32 | 87.17 | 4 小时 46 分钟 |
-| `diverse_s20261127` | 20261127 | 89.74 | 89.60 | 88.95 | 89.06 | 86.63 | 4 小时 25 分钟 |
-| `mixed_s20261128` | 20261128 | 89.91 | 89.85 | 89.34 | 89.06 | 87.00 | 约 5 小时 23 分钟（2 次启动） |
-| `diverse_s20261128` | 20261128 | 89.81 | 89.65 | 89.04 | 88.93 | 86.97 | 6 小时 50 分钟 |
-
-#### 相同种子下的 mixed 与 diverse
-
-逐种子列按 20261126、20261127、20261128 排列，先对每个种子计算 diverse − mixed，再对三组差值取平均。
-
-| 条件 | mixed 逐种子 | mixed 平均 | diverse 逐种子 | diverse 平均 | 逐种子差值 | 平均差值及 95% 区间 | 方向一致性 |
-|---|---|---|---|---|---|---|---|
-| 两图清晰（`clean`） | 89.68 / 90.04 / 89.91 | 89.87 | 89.63 / 89.74 / 89.81 | 89.73 | −0.05 / −0.29 / −0.10 | −0.15 [−0.30, +0.03] | 全为负 |
-| 新图面积缩小 8 倍（`new_area_8x`） | 44.07 / 46.17 / 60.59 | 50.27 | 80.18 / 79.13 / 76.38 | 78.57 | +36.12 / +32.97 / +15.80 | +28.29 [+24.39, +32.39] | 全为正 |
-| 旧图面积缩小 8 倍（`old_area_8x`） | 81.57 / 85.08 / 83.42 | 83.36 | 87.58 / 87.92 / 87.47 | 87.66 | +6.01 / +2.84 / +4.04 | +4.30 [+2.06, +7.40] | 全为正 |
-| 新图高斯噪声 σ20（`new_noise_s20`） | 75.90 / 74.58 / 76.34 | 75.61 | 87.42 / 86.86 / 87.04 | 87.11 | +11.52 / +12.28 / +10.70 | +11.50 [+9.11, +14.69] | 全为正 |
-| 新图 JPEG 质量 20（`new_jpeg_q20`） | 83.68 / 84.52 / 84.32 | 84.18 | 85.21 / 85.36 / 84.94 | 85.17 | +1.53 / +0.83 / +0.62 | +0.99 [+0.69, +1.37] | 全为正 |
-| 新图高斯模糊 σ2（`new_blur_s2`） | 86.68 / 87.36 / 87.43 | 87.16 | 87.21 / 86.97 / 87.30 | 87.16 | +0.53 / −0.40 / −0.12 | +0.00 [−0.21, +0.28] | 不一致 |
-
-95% 区间使用场景配对重抽样（paired scene bootstrap）。每次从 64 个验证场景中有放回地抽取一批场景，所有运行用同一批，先算每个种子的差值，再求平均，共抽样 10,000 次。区间反映验证场景变化对这三个种子的平均差值有多大影响。种子之间的稳定性看逐种子差值。
-
-#### 仅扩大缩放范围的消融（ablation）
-
-以下三组都用种子 20261126。区间由同一场景重抽样（bootstrap）计算。wide 在每个选中的图对上都做面积缩放（area resize），diverse 还改变缩放方式和频率，并加入其他退化，两组差异体现这些设置合在一起的影响。
-
-| 条件 | mixed | wide | diverse | wide − mixed 及 95% 区间 | wide − diverse 及 95% 区间 |
-|---|---|---|---|---|---|
-| 两图清晰（`clean`） | 89.68 | 89.85 | 89.63 | +0.18 [−0.05, +0.44] | +0.23 [−0.05, +0.53] |
-| 新图面积缩小 8 倍（`new_area_8x`） | 44.07 | 80.28 | 80.18 | +36.21 [+31.34, +41.73] | +0.09 [−0.92, +1.29] |
-| 旧图面积缩小 8 倍（`old_area_8x`） | 81.57 | 87.14 | 87.58 | +5.57 [+3.02, +9.04] | −0.45 [−1.40, +0.25] |
-| 新图高斯噪声 σ20（`new_noise_s20`） | 75.90 | 79.17 | 87.42 | +3.28 [+1.79, +5.24] | −8.25 [−10.90, −6.23] |
-| 新图 JPEG 质量 20（`new_jpeg_q20`） | 83.68 | 83.98 | 85.21 | +0.29 [−0.16, +0.82] | −1.24 [−1.69, −0.88] |
-| 新图高斯模糊 σ2（`new_blur_s2`） | 86.68 | 87.48 | 87.21 | +0.80 [+0.38, +1.31] | +0.27 [−0.14, +0.60] |
-
-- **新图面积缩小 8 倍。** 只扩大缩放范围就提高了 36.21 个百分点，95% 区间 [+31.34, +41.73]。wide 与 diverse 的差值为 +0.09 个百分点，现有区间无法分辨两者差距，95% 区间 [−0.92, +1.29]。
-- **旧图面积缩小 8 倍。** 只扩大缩放范围就提高了 5.57 个百分点，95% 区间 [+3.02, +9.04]。wide 与 diverse 的差值为 −0.45 个百分点，现有区间无法分辨两者差距，95% 区间 [−1.40, +0.25]。
-- **新图高斯噪声 σ20。** wide 有明确提升。wide − mixed 为 +3.28，95% 区间 [+1.79, +5.24]。wide − diverse 为 −8.25，95% 区间 [−10.90, −6.23]。
-- **新图 JPEG 质量 20。** wide 的提升未得到这一批验证场景的明确支持。wide − mixed 为 +0.29，95% 区间 [−0.16, +0.82]。wide − diverse 为 −1.24，95% 区间 [−1.69, −0.88]。
-
-本轮五次长训均完成，启动日志无失败重试。
-
-wide 首次运行期间显卡曾间歇降速。断开电源后在第 10,150 步的日志附近暂停，随后从 10,000 步的检查点（checkpoint）继续。表中累计用时将各次实际运行相加，较早一段取最后一条训练日志的时间，不计停机等待。旧的 original 也曾续训。 Windows 日志记录到空闲和合盖触发的待机，墙钟时间因而长于实际训练记录。 mixed 的 20261128 种子在第 2,500 步的验证期间暂停，随后从已保存的第 2,000 步恢复。
-
-详细的逐运行查准率（precision）、查全率（recall）、各组种子范围及 14 种视图结果见 [generalization_seeds.json](experiments/long_run/generalization_seeds.json)。
-
-### 预实验第一阶段：误报与漏检的位置、训练时没见过的退化（2026-12-08）
-
-使用上面 8 个第 20,000 步的模型，只在验证集上评估，不重新训练。分析计划见 [PLAN.md](PLAN.md) 3.3。
-
-**训练时两期顺序的核对**（`audit_training_dates.py`）：
-- 按 mixed、diverse 各种子的随机数重放训练过程，被退化的一期中，实际较早拍摄的图和较晚拍摄的图各占约一半。例如种子 20261126 中两者分别为 10,032 次和 9,997 次。
-- 重放得到的随机数状态与检查点完全一致。
-- 训练时两期顺序会随机交换，所以测试时看到的“新旧不对称”不是训练偏向某一期造成的。
-
-#### 误报落在哪里（`error_analysis.py`）
-
-**结构强度的定义**：在干净的旧图、新图上分别计算 Sobel 梯度，再在 9×9 窗口内取平均，用来近似表示“这里有没有建筑一类的结构”。它是代理指标，不是建筑标注。
-
-下表把真实未变化的像素，按“两期结构强度中较小的那个”分成 10 档。较小值高，表示两期都有明显结构，例如原有建筑。数值是各档的误报率（%），表中只列最低档和最高档：
-
-| 模型 | 条件 | 最低档 | 最高档 |
-|---|---|---:|---:|
-| original | 干净 | 0.15 | 1.12 |
-| original | 旧图缩小 8 倍 | 1.27 | 7.26 |
-| original | 新图缩小 8 倍 | 0.60 | 4.99 |
-| mixed | 干净 | 0.17 | 1.40 |
-| mixed | 旧图缩小 8 倍 | 0.33 | 3.11 |
-| mixed | 新图缩小 8 倍 | 0.18 | 1.63 |
-| diverse | 干净 | 0.19 | 1.54 |
-| diverse | 旧图缩小 8 倍 | 0.20 | 1.87 |
-| diverse | 新图缩小 8 倍 | 0.27 | 2.58 |
-
-- **original 和 mixed**：旧图退化新增的误报，比新图退化多。新增部分集中在两期都有明显结构的区域。以 mixed 为例，最高档比干净时多 1.71 个百分点，而新图退化只多 0.23。这与“旧图模糊时，原有建筑被当成新建”的解释一致。
-- **diverse**：两个方向新增的误报都很少，旧图退化的额外误报基本被消除。
-
-#### 漏检落在哪里
-
-把真实变化区域按连通块统计查全率，再按“证据比” r = 新图结构强度 / 旧图结构强度分组。原本的预测是：r < 0.8 的区域（证据主要在旧图，可能是拆除）会出现相反的不对称。
-
-下表为“只退化旧图时的查全率 − 只退化新图时的查全率”，单位为百分点，3 个种子取平均，括号内为场景配对 bootstrap 的 95% 区间：
-
-| 模型 | 条件 | r < 0.8（1,262 块） | 0.8–1.25（605 块） | r > 1.25（1,504 块） |
-|---|---|---:|---:|---:|
-| mixed | 缩小 8 倍 | +48.6 [40.7, 55.6] | +49.3 [43.0, 55.5] | +43.2 [34.9, 51.3] |
-| diverse | 缩小 8 倍 | +10.7 [7.2, 14.6] | +17.0 [13.2, 21.3] | +14.3 [10.1, 19.6] |
-| mixed | 噪声 σ20 | +28.3 [22.4, 35.2] | +27.0 [22.5, 32.2] | +21.2 [16.4, 26.6] |
-| diverse | 噪声 σ20 | +6.3 [4.1, 9.4] | +10.1 [7.3, 13.1] | +6.7 [4.6, 9.2] |
-
-- **预测没有得到支持**：每一组都是新图退化时漏检更多，没有出现反转。
-- 可能的原因有两个：
-  - 边缘强度之比不能代表“哪一期里有建筑”；
-  - LEVIR-CD 的变化大多是新建建筑，模型整体上依赖新图来识别建筑。
-- 因此，“变化的证据在哪一期”这一解释只能部分保留，报告中如实写明。
-
-**按变化区域大小**看新图缩小 8 倍时的查全率（%，括号内为干净时的查全率）：
-
-| 模型 | < 64 像素 | 64–255 | 256–1024 | > 1024 |
-|---|---:|---:|---:|---:|
-| mixed | 2.4（14.1） | 10.0（63.0） | 37.9（90.6） | 28.8（91.8） |
-| diverse | 9.7（14.4） | 36.4（65.2） | 78.5（91.2） | 82.3（92.5） |
-
-- **diverse**：越小的变化区域，查全率掉得越多，符合“缩小 8 倍后小建筑的细节先丢失”。
-- **mixed**：训练时只见过 2× 和 4×，到 8× 时各种大小的区域都大幅漏检，属于超出训练范围后的整体失效。
-
-**示例图**：[experiments/long_run/figures/](experiments/long_run/figures/)。每张图从左到右依次为：干净旧图、干净新图、退化后的输入、真实变化、original、mixed、diverse 的预测；红色为误报，蓝色为漏检。图片按固定规则选取：
-- 4 张：mixed 在旧图缩小 8 倍时误报最多的图；
-- 4 张：mixed 在新图缩小 8 倍时漏检最多的图；
-- 4 张：随机抽取。
-
-#### 训练时没见过的退化（`unseen_types.py`）
-
-三种退化都只作用于一期：
-- 加雾：0.6x + 0.4；
-- 运动模糊：9 像素长的直线，每张图的角度固定；
-- 亮度与色彩变化：对比度 0.7、亮度 +0.1、三个通道增益分别为 1.10 / 1.00 / 0.90。
-
-下表为 F1；mixed 和 diverse 是 3 个种子的平均：
-
-| 条件 | original | mixed | wide | diverse | diverse − mixed（95% 区间） |
-|---|---:|---:|---:|---:|---:|
-| 旧图加雾 | 84.53 | 81.66 | 79.42 | 83.00 | +1.33 [+0.49, +2.36] |
-| 新图加雾 | 71.86 | 64.20 | 65.30 | 63.98 | −0.22 [−1.12, +0.71] |
-| 旧图运动模糊 | 78.81 | 88.37 | 88.68 | 88.76 | +0.39 [−0.04, +0.99] |
-| 新图运动模糊 | 33.13 | 83.61 | 85.85 | 85.92 | +2.31 [+1.58, +3.19] |
-| 旧图亮度与色彩变化 | 86.60 | 85.42 | 83.73 | 85.48 | +0.05 [−0.51, +0.56] |
-| 新图亮度与色彩变化 | 77.29 | 74.30 | 77.46 | 73.42 | −0.88 [−1.71, +0.04] |
-
-- **模糊类可以迁移**：训练时用的是缩小、模糊等退化，到没见过的运动模糊上依然有效。新图运动模糊时，F1 从 original 的 33 提高到 84–86。
-- **对比度和色彩类没有迁移，甚至变差**：新图加雾、新图色彩变化时，mixed 和 diverse 都低于只用清晰图训练的 original，例如新图加雾约 64 对 72。也就是说，针对分辨率和清晰度的训练，并没有带来对雾和色彩变化的鲁棒性，还可能有代价。这与 C2“鲁棒性取决于训练时覆盖了哪类退化”的结论一致。
-- **新旧不对称仍然存在**：每种退化都是新图受损时分数更低。
-
-完整数字见 [error_analysis.json](experiments/long_run/error_analysis.json) 和 [unseen_types.json](experiments/long_run/unseen_types.json)。正式实验（官方训练设置）完成后，会在正式模型上重做这两项分析。
-
-#### 一期退化时，模型内部特征漂移了多少（`feature_drift.py`，2026-12-08）
-
-这是方案 B（HiCD 式蒸馏）的前提检验。同一图对分别输入清晰版和退化版，比较同一模型两次前向的内部特征：计算“哪些像素彼此相似”的相关矩阵，两次之间差多少就是漂移。公式与 B 的蒸馏损失相同。表中是感知帧（解码器读取的那一帧）的漂移，单位为 10⁻⁴，斜杠后为该条件下的 F1。验证集，种子 20261126，第 20,000 步。
-
-| 条件 | original | mixed | wide | diverse |
-|---|---|---|---|---|
-| 新图 area 4× | 15.4 / 5.3 | 2.4 / 86.8 | 2.2 / 86.9 | 2.4 / 86.7 |
-| 新图 area 8× | 17.7 / 2.0 | 11.7 / 44.1 | 4.8 / 80.3 | 4.6 / 80.2 |
-| 旧图 area 8× | 6.4 / 68.9 | 2.9 / 81.6 | 2.2 / 87.1 | 2.3 / 87.6 |
-| 新图高斯模糊 σ2 | 15.5 / 4.7 | 2.4 / 86.7 | 2.0 / 87.5 | 2.2 / 87.2 |
-| 新图噪声 σ20 | 5.3 / 77.7 | 5.4 / 75.9 | 5.0 / 79.2 | 2.5 / 87.4 |
-| 新图加雾（训练时没见过） | 6.9 / 71.9 | 9.0 / 64.2 | 8.8 / 65.3 | 9.2 / 65.2 |
-| 新图运动模糊（训练时没见过） | 11.9 / 33.1 | 3.6 / 82.4 | 2.7 / 85.8 | 2.4 / 86.3 |
-| 新图 HiCD 设定 8× | 18.6 / 1.8 | 17.7 / 13.5 | 15.6 / 24.8 | 14.0 / 36.1 |
-| 24 种退化条件的平均漂移 | 9.3 | 4.9 | 3.9 | 3.7 |
-| 漂移与 F1 的 Spearman 相关 | −0.98 | −0.94 | −0.91 | −0.93 |
-
-- **原版在新图退化时漂移最大**：同样缩小 8 倍，新图退化的漂移是旧图退化的近 3 倍，与“新图退化更伤”的不对称一致。
-- **漂移越大，F1 越低**：每个模型在 24 种退化条件下，漂移与 F1 的等级相关都在 −0.91 以下。这是相关，不是因果；B 直接压低漂移，正好用来检验漂移是不是原因。
-- **训练时加退化会减少漂移**：diverse 的平均漂移比 original 低 5.6（95% 区间 [−7.0, −4.3]），比 mixed 低 1.2（[−1.6, −0.8]）。
-- **加雾时反过来**：用退化训练的三个模型，加雾时漂移反而比 original 大，F1 也更低。这与上面“雾不能迁移”的结论一致。
-- **留给 B 的空间**：在 HiCD 设定（8×）下，所有模型的漂移都很大，diverse 的 F1 也只有 36.1。
-
-完整数字见 [feature_drift.json](experiments/long_run/feature_drift.json)。
-
-运行方式（Git Bash，仓库根目录）：
+- One CUDA GPU. We used Python 3.11.9, PyTorch 2.2.0 with CUDA 11.8 and torchvision 0.17.0. Training ran on a rented RTX 4090 (24 GB, Linux).
+- The Python packages in [requirements.txt](requirements.txt).
 
 ```bash
-bash experiments/long_run/launch.sh wide
-SEED=20261127 bash experiments/long_run/launch.sh mixed diverse
-SEED=20261128 bash experiments/long_run/launch.sh mixed diverse
-python experiments/long_run/generalize.py --out generalization_seeds
+git clone https://github.com/Karnes-ss/Change3D-DualStem.git && cd Change3D-DualStem
+conda create -n change3d python=3.11 -y && conda activate change3d
+pip install torch==2.2.0 torchvision==0.17.0 torchaudio==2.2.0 --index-url https://download.pytorch.org/whl/cu118
+pip install -r requirements.txt
 ```
 
-训练中断后使用同一命令从 `latest.pth` 续训，已完成的组会跳过。学习曲线在各运行目录的 `history.jsonl` 中，指定种子时目录名为 `<arm>_s<SEED>`。最后一条命令将多种子结果写入 `experiments/long_run/generalization_seeds.json`。
+## Pretrained models
 
-本地长训基线 original 训练了 20,000 步，每批 2 对图（batch size），相当于遍历训练集约 5.6 轮（epoch），两图清晰时验证集 F1 为 90.07。原论文训练 80,000 步，每批 16 对图，测试集 F1 为 91.82。训练量和评估集都不同，这两个分数不能直接比较。正式实验的 original 按论文设置训练，测试集 F1 为 91.65，可以和论文直接比较。
+**Backbone.** Change3D is built on the Kinetics-400 X3D-L weights of PyTorchVideo (SHA-256 `19c99d8ab8f2aceab4f8a59a85f6dbc3c7f3a262a798ca95b906709ed100866b`):
+
+```bash
+mkdir -p weights
+wget -O weights/X3D_L.pyth https://dl.fbaipublicfiles.com/pytorchvideo/model_zoo/kinetics/X3D_L.pyth
+```
+
+**Trained models.** The seven models of the results table are in [release v1.0](https://github.com/Karnes-ss/Change3D-DualStem/releases/tag/v1.0) (185 MB, checksums in `SHA256SUMS`):
+
+```bash
+wget https://github.com/Karnes-ss/Change3D-DualStem/releases/download/v1.0/change3d_crossres_runs.zip
+mkdir -p experiments/official/runs && unzip change3d_crossres_runs.zip -d experiments/official/runs
+```
+
+| Folder | Model | Seed |
+|---|---|---|
+| `original` | Change3D trained on clean pairs | 20261126 |
+| `diverse`, `diverse_s20261127`, `diverse_s20261128` | Change3D with one-sided degradation training | 20261126, 20261127, 20261128 |
+| `dual`, `dual_s20261127`, `dual_s20261128` | DualStem | 20261126, 20261127, 20261128 |
+
+## Preparation for testing
+
+Run all commands from the repository root.
+
+**1. Data.** This downloads LEVIR-CD (checked by SHA-256) and crops it into 256×256 tiles. Testing needs only the test split (2,048 tiles). Set `HF_ENDPOINT=https://hf-mirror.com` if Hugging Face is slow.
+
+```bash
+export FILE_ROOT=/path/to/LEVIR-CD-256
+python scripts/prepare_levir.py --archives /path/to/levir_zips --output $FILE_ROOT --download --splits test
+```
+
+**2. Test.**
+
+```bash
+export PRETRAINED=weights/X3D_L.pyth
+export RUNS=experiments/official/runs
+SEL="original diverse diverse_s20261127 diverse_s20261128 dual dual_s20261127 dual_s20261128"
+for V in main extra imagenetc; do
+  python experiments/official/evaluate.py --runs $RUNS --select $SEL --step 80000 --split test --views $V \
+    --file-root $FILE_ROOT --pretrained $PRETRAINED --out $RUNS/eval_test_$V.json
+done
+python experiments/official/dual_groups.py --runs $RUNS --split test --out $RUNS/eval_test_dual_groups.json
+```
+
+`main` holds clean pairs and 24 degradations, `extra` three further brightness changes, and `imagenetc` the 30 ImageNet-C conditions. Each output file holds F1, precision and recall of every model and the differences between models of the same seed with 95% intervals. The group means in `eval_test_dual_groups.json` should match the results table. For a quick check, add `--limit 32` to `evaluate.py` to use only the first 32 tiles.
+
+## Training
+
+```bash
+python scripts/prepare_levir.py --archives /path/to/levir_zips --output $FILE_ROOT --download
+bash experiments/official/launch.sh original diverse dual
+SEED=20261127 bash experiments/official/launch.sh diverse dual
+SEED=20261128 bash experiments/official/launch.sh diverse dual
+```
+
+The settings, the ablation models and the list of result files are in [experiments/official/README.md](experiments/official/README.md).
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `experiments/official/` | DualStem, training, evaluation and analysis scripts, and the result files behind the report |
+| `experiments/long_run/` | Degradation functions and evaluation code used by `experiments/official/`, and the scripts of the pilot study |
+| `scripts/prepare_levir.py`, `scripts/verify_levir.py` | Download, crop and check LEVIR-CD |
+| `model/`, `data/`, `utils/`, `eval_func/`, other files in `scripts/` | Change3D code; our changes to it are listed in [REPRODUCTION.md](REPRODUCTION.md) |
+| [PLAN.md](PLAN.md) | Experiment plan and evaluation rules with the date of every change (in Chinese) |
+| [docs/references.bib](docs/references.bib) | References of the report |
+
+## Acknowledgement and license
+
+This repository is based on [Change3D](https://github.com/zhuduowang/Change3D) at commit `2f51dea`; its original README is kept as [README_Change3D.md](README_Change3D.md). Change3D is released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), and our changes use the same license.
